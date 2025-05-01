@@ -19,6 +19,7 @@ import numpy_indexed as npi
 import plane_arranger
 import utils
 
+
 def calculate_face_centers(vertices, faces):
     """
     面の中心を計算します。

@@ -13,7 +13,8 @@ from PIL import Image
 import matplotlib.pyplot as plt
 # import japanize_matplotlib  # japanize_matplotlib をインポート
 
-import utils
+import data_loader
+# import utils
 
 
 def lonlat2spherical(longitude, latitude):
@@ -454,6 +455,6 @@ def additional_projection(globe_shape_data, image_processing_data):
     globe_shape_data['meridians'] = meridians_np # type: ignore
 
     # load_data_from_pickle 関数を使用してデータを読み込む
-    utils.save_data_to_pickle(globe_shape_data, "globe_shape_data.pickle", use_google_drive=False)
+    data_loader.save_data_to_pickle(globe_shape_data, "globe_shape_data.pickle", use_google_drive=False)
     # globe_shape_data = load_data_from_pickle('globe_shape_data.pickle', use_google_drive=False)
     print('完成しました')
