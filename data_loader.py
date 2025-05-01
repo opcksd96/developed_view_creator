@@ -63,12 +63,28 @@ def save_data_to_pickle(data, file_name, use_google_drive=True):
         print(f"Error: データの保存に失敗しました - {e}")
 
 
-def export_coordinates_status(development_data, output_file="coordinates_status.csv"):
+def prepare_coordinates_status_data(development_data):
     """
-    development_dataの各面について、coordinatesが存在するかどうかをCSVに出力する関数。
+    development_dataから、coordinatesの存在状況を記録したリストを作成する関数。
 
     Args:
         development_data (dict): 展開図のデータ。
+
+    Returns:
+        list: 各面のcoordinatesの存在状況を記録したリスト。
+    """
+    status_data = []
+    for face_index, face_data in development_data.items():
+        has_coordinates = "Yes" if "coordinates" in face_data and face_data["coordinates"] else "No"
+        status_data.append({"face_index": face_index, "has_coordinates": has_coordinates})
+    return status_data
+
+def export_coordinates_status_to_csv(status_data, output_file="coordinates_status.csv"):
+    """
+    coordinatesの存在状況を記録したデータをCSVファイルに書き出す関数。
+
+    Args:
+        status_data (list): 各面のcoordinatesの存在状況を記録したリスト。
         output_file (str): 出力するCSVファイル名（デフォルトは "coordinates_status.csv"）。
     """
     # ヘッダーを定義
@@ -78,10 +94,6 @@ def export_coordinates_status(development_data, output_file="coordinates_status.
     with open(output_file, "w", newline="", encoding="utf-8") as csvfile:
         writer = csv.DictWriter(csvfile, fieldnames=fieldnames)
         writer.writeheader()  # ヘッダーを書き込む
-
-        # 各面のcoordinatesの存在状況を記録
-        for face_index, face_data in development_data.items():
-            has_coordinates = "Yes" if "coordinates" in face_data and face_data["coordinates"] else "No"
-            writer.writerow({"face_index": face_index, "has_coordinates": has_coordinates})
+        writer.writerows(status_data)
 
     print(f"coordinatesの存在状況を '{output_file}' に保存しました。")

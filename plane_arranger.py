@@ -21,6 +21,7 @@ import copy
 
 # import shape_generator
 import utils
+import data_loader
 
 def calculate_coordinates(face_data, rotation_angle=np.pi/3):  # デフォルトの回転角度を設定
     """
@@ -788,7 +789,8 @@ def arrange_faces_random_walk(development_data, rotated_face_data, distance_side
     # CSVファイルに出力
     utils.export_exploration_status_to_csv(explored_directions)
     # print("探索状況を 'exploration_status.csv' に保存しました。")
-    # export_coordinates_status(development_data)
+    status_data = data_loader.prepare_coordinates_status_data(development_data)
+    data_loader.export_coordinates_status_to_csv(status_data, output_file="coordinates_status.csv")
     # print("座標の存在状況を 'coordinates_status.csv' に保存しました。")
 
     # calculate_angles(rotated_face_data)

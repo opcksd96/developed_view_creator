@@ -683,9 +683,6 @@ def convert_ndarray_to_list(data):
         return data
 
 
-
-
-
 def create_adjacency_data_by_intersection_ordered_revised(face_data):
     """
     face_data から adjacency_data を作成する関数 (積集合を用いた方法、探索の順番を維持、修正版)
