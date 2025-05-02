@@ -73,7 +73,7 @@ def rotate_to_south_pole(vertices, polygons):
         'coordinates': coordinates_np_list,
         'center': south_pole
     }
-    print(f'{development_data=}')
+    # print(f'{development_data=}')
     # ↓これを使って回転行列と平行移動ベクトルを求める。
     rotation_matrix_to_south_pole, translate_vector_to_south_pole = compute_transformation_matrices(vertices, polygons, development_data) # type: ignore
 
@@ -84,52 +84,4 @@ def rotate_to_south_pole(vertices, polygons):
     rotated_vertices = [np.dot(v, rotation_matrix_to_south_pole[0]) + translate_vector_to_south_pole[0] for v in vertices] # type: ignore
 
     return rotated_vertices, polygons  # rotated_vertices, polygons を返す
-
-
-def calculate_planar_normal_vectors(vertices, polygons):
-    """
-    面の法線ベクトルを計算します。
-
-    Args:
-    vertices (np.ndarray): 頂点の座標リスト。
-    polygons (list): 面のリスト。各要素は、面を構成する頂点のインデックスのリストです。
-
-    Returns:
-    list: 各面の法線ベクトルのリスト。
-    """
-    planar_normal_vectors = []
-    for face in polygons:
-        # 面の頂点座標を取得
-        vertices_face = [vertices[i] for i in face]
-
-        # 法線ベクトルを計算 (最初の3つの頂点を使用)
-        v1 = np.array(vertices_face[0]) - np.array(vertices_face[1])
-        v2 = np.array(vertices_face[2]) - np.array(vertices_face[1])
-        normal_vector = np.cross(v1, v2)
-        planar_normal_vectors.append(normal_vector)
-
-    return planar_normal_vectors
-
-
-def calculate_plane_equations_d(vertices, polygons, planar_normal_vectors):
-    """
-    平面方程式のdを計算します。
-
-    Args:
-    vertices (np.ndarray): 頂点の座標リスト。
-    polygons (list): 面のリスト。
-    planar_normal_vectors (list): 各面の法線ベクトルのリスト。
-
-    Returns:
-    list: 各面の平面方程式のdの値のリスト。
-    """
-    plane_equations_d = []
-    for i, face in enumerate(polygons):
-        # 面の頂点座標を取得
-        vertices_face = [vertices[i] for i in face]
-
-        # 平面方程式のdを計算
-        plane_equations_d.append(np.dot(vertices_face[0], planar_normal_vectors[i]))
-
-    return plane_equations_d
 

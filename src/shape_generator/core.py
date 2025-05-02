@@ -8,22 +8,8 @@ from scipy.spatial import distance_matrix
 from itertools import permutations
 import numpy_indexed as npi
 
+from shape_generator import calculate_face_centers
 from .modifier import rotate_to_south_pole
-
-
-def calculate_face_centers(vertices, faces):
-    """
-    面の中心を計算します。
-
-    Args:
-    vertices (np.ndarray): 頂点の座標リスト。各行が1つの頂点のx, y, z座標を表します。
-    faces (list): 面のリスト。各要素は、面を構成する頂点のインデックスのリストです。
-
-    Returns:
-    list: 各面の中心座標のリスト。各要素は、1つの面の中心のx, y, z座標を表すnumpy配列です。
-    """
-    # 各面について、その面を構成する頂点の座標の平均を計算し、それを面の中心とします。
-    return [np.mean([vertices[v] for v in face], axis=0) for face in faces]
 
 
 def is_valid_polygon(polygon_indices, vertices, dist_matrix, num_sides):

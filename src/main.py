@@ -9,15 +9,15 @@
 関数:
     main(): スクリプト全体の実行制御を行います。
             切頂二十面体の生成、平面展開、画像処理を順に呼び出します。
-    shape_generator.generate_truncated_icosahedron(): 
+    shape_generator.generate_truncated_icosahedron():
             切頂二十面体の頂点座標と面情報を生成します。
-    plane_arranger.create_developed_view_data(): 
+    plane_arranger.create_developed_view_data():
             3D形状を2次元の展開図データに変換します。
-    image_processor.prepare_image_processing(): 
+    image_processor.prepare_image_processing():
             画像処理の前準備を行います。
-    image_processor.dymax_projection(): 
+    image_processor.dymax_projection():
             Dymax投影法を用いて画像を生成します。
-    image_processor.additional_projection(): 
+    image_processor.additional_projection():
             追加の画像処理を行い、最終的な画像を完成させます。
 
 変数:
@@ -42,6 +42,7 @@ def main():
 
     # この処理で行われたデータ処理を蓄積する辞書を作成します。
     globe_shape_data = shape_generator.create_globe_shape_data(vertices, faces)
+    
 
     # ここまで空間座標のお話
     # ここから平面化された頂点座標のお話
@@ -62,5 +63,5 @@ def main():
 
 if __name__ == "__main__":
     main()
-    
+
     # GlobeShapeData を使って処理するようにする。(願望…)

@@ -1,12 +1,7 @@
-'''
-このファイルには、展開図上に画像イメージのピクセルデータを展開する関数群が入っています。
-具体的には、以下の通りです。
-
-lonlat2dymax() : 経度緯度をDymaxion座標に変換する関数。
-create_parallels_data() : 経度線を引くデータを作成する関数。
-create_meridians_data() : 緯度線を引くデータを作成する関数。
-画像読み込み、画像変換、プロット、保存に関する処理。
-'''
+"""
+画像処理モジュール。
+座標変換、データ生成、画像準備、Dymaxion投影、追加投影などの機能を提供します。
+"""
 from .coordinate_converter import   lonlat2spherical, \
                                     spherical2cartesian, \
                                     lonlat2dymax
