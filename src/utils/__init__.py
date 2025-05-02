@@ -16,7 +16,5 @@ print_vertex_indices() : 頂点インデックスをリスト形式で表示す�
 print_coordinates_as_dataframe() : 座標を DataFrame 形式で表示する関数
 print_development_data() : development_data[target_face] を表示する関数
 '''
-import utils.data
-import utils.geometry
-import utils.info
+
 

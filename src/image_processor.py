@@ -13,7 +13,7 @@ from PIL import Image
 import matplotlib.pyplot as plt
 # import japanize_matplotlib  # japanize_matplotlib をインポート
 
-import src.data_loader as data_loader
+import data_loader
 # import utils
 
 
@@ -447,7 +447,7 @@ def additional_projection(globe_shape_data, image_processing_data):
 
     # 最終的な画像を表示
     # plt.axis('off') # 軸を非表示にする
-    plt.savefig('omake.png') # 画像を保存 その2
+    plt.savefig('./output/omake.png') # 画像を保存 その2
     plt.show() # 画像を表示
 
     # 緯度線と、経度線のデータを登録する。
@@ -455,6 +455,6 @@ def additional_projection(globe_shape_data, image_processing_data):
     globe_shape_data['meridians'] = meridians_np # type: ignore
 
     # load_data_from_pickle 関数を使用してデータを読み込む
-    data_loader.save_data_to_pickle(globe_shape_data, "globe_shape_data.pickle", use_google_drive=False)
+    data_loader.save_data_to_pickle(globe_shape_data, "./output/globe_shape_data.pickle", use_google_drive=False)
     # globe_shape_data = load_data_from_pickle('globe_shape_data.pickle', use_google_drive=False)
     print('完成しました')

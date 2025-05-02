@@ -11,9 +11,9 @@ find_polygons() : 多角形の面を検出する関数。
 '''
 import numpy as np
 
-from shape_generator.core import calculate_face_centers, generate_truncated_icosahedron_core
-from shape_generator.modifier import calculate_planar_normal_vectors, calculate_plane_equations_d
-from shape_generator.data import create_globe_shape_data  # noqa: F401
+from .core import calculate_face_centers, generate_truncated_icosahedron_core
+from .modifier import calculate_planar_normal_vectors, calculate_plane_equations_d
+from .data import create_globe_shape_data  # noqa: F401
 
 
 def solve_rotation_matrix_equation(source_vector, target_vector):

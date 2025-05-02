@@ -22,15 +22,16 @@
 
 変数:
     vertices: 頂点の座標リスト。shape_generator.generate_truncated_icosahedron()
-            で生成されます。
+        で生成されます。
     faces: 面のリスト。shape_generator.generate_truncated_icosahedron()で生成されます。
     globe_shape_data: 3D形状データを格納するオブジェクト。各処理ステップで更新されます。
     image_processing_data: 画像処理に必要なデータを格納するオブジェクト。
 """
 import shape_generator
-import src.plane_arranger as plane_arranger
-import src.image_processor as image_processor
+import plane_arranger as plane_arranger
+import image_processor as image_processor
 # import utils
+# from globe_shape_data import GlobeShapeData
 
 print('hello world')
 
@@ -61,3 +62,5 @@ def main():
 
 if __name__ == "__main__":
     main()
+    
+    # GlobeShapeData を使って処理するようにする。(願望…)

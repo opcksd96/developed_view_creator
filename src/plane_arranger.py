@@ -19,8 +19,8 @@ import random
 import copy
 
 # import shape_generator
-import src.data_loader as data_loader
-import src.print_utils as print_utils
+import data_loader as data_loader
+import print_utils as print_utils
 from utils import data
 from utils import geometry
 # import utils.utils as utils
@@ -779,7 +779,7 @@ def arrange_faces_random_walk(development_data, rotated_face_data, distance_side
     #     print(f"理由: {detail['reason']}, 基準面: {detail['base_face']}, 探索方向: {detail['direction']}")
 
     # スキップの詳細をCSVファイルに保存
-    with open("skip_details_log.csv", "w", newline="", encoding="utf-8") as csvfile:
+    with open("./output/skip_details_log.csv", "w", newline="", encoding="utf-8") as csvfile:
         fieldnames = ["reason", "base_face", "direction"]
         writer = csv.DictWriter(csvfile, fieldnames=fieldnames)
 
@@ -789,7 +789,7 @@ def arrange_faces_random_walk(development_data, rotated_face_data, distance_side
     print(f'スキップ回数: {skip_count}')
 
     # CSVファイルに出力
-    file_name = 'exploration_status.csv'
+    file_name = './output/exploration_status.csv'
     status_data = []
     for face_index, directions in explored_directions.items():
         row = {"face_index": face_index}
@@ -814,7 +814,7 @@ def arrange_faces_random_walk(development_data, rotated_face_data, distance_side
         status_data.append({"face_index": face_index, "has_coordinates": has_coordinates})
 
     # CSVファイルに書き出す
-    output_file="coordinates_status.csv"
+    output_file="./output/coordinates_status.csv"
     data_loader.save_data_to_csv(status_data, output_file, fieldnames, use_google_drive=False)
     # print("座標の存在状況を 'coordinates_status.csv' に保存しました。")
 
@@ -825,7 +825,7 @@ def arrange_faces_random_walk(development_data, rotated_face_data, distance_side
     development_data_serializable = data.convert_ndarray_to_list(development_data)
 
     # 保存先のファイルパスを指定
-    json_save_path = './development_data.json'
+    json_save_path = './output/development_data.json'
     
     # JSON形式で保存するコード
     data_loader.save_data_to_json(development_data_serializable, json_save_path, use_google_drive=False)

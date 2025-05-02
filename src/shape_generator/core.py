@@ -8,7 +8,7 @@ from scipy.spatial import distance_matrix
 from itertools import permutations
 import numpy_indexed as npi
 
-from shape_generator import modifier
+from .modifier import rotate_to_south_pole
 
 
 def calculate_face_centers(vertices, faces):
@@ -143,7 +143,7 @@ def generate_truncated_icosahedron_core():
     polygons = polygons_pentagon + polygons_hexagon
 
     # 面0の中心を南極点に合わせて回転させる。
-    rotated_vertices, polygons = modifier.rotate_to_south_pole(new_vertices, polygons)
+    rotated_vertices, polygons = rotate_to_south_pole(new_vertices, polygons)
 
     # 頂点座標を正規化する。
     rotated_vertices = [(np.array(v) / np.linalg.norm(np.array(v))).tolist() for v in rotated_vertices]

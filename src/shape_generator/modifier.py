@@ -4,7 +4,7 @@
 import numpy as np
 import pandas as pd
 
-import src.plane_arranger as plane_arranger
+from plane_arranger import compute_transformation_matrices, calculate_coordinates
 
 
 def rotate_to_south_pole(vertices, polygons):
@@ -60,7 +60,7 @@ def rotate_to_south_pole(vertices, polygons):
     face_data['coordinates'][0][1] = np.linalg.norm(np.array(vertex_0) - np.array(center_0))
     
     # ほかの頂点の座標を計算する。
-    face_data = plane_arranger.calculate_coordinates(face_data, rotation_angle=2*np.pi/5)
+    face_data = calculate_coordinates(face_data, rotation_angle=2*np.pi/5)
     
     # face_data['coordinates']の各頂点にz座標=-r追加する。
     coordinates_np = pd.DataFrame(face_data['coordinates'], columns=['index','x','y'])
@@ -75,7 +75,7 @@ def rotate_to_south_pole(vertices, polygons):
     }
     print(f'{development_data=}')
     # ↓これを使って回転行列と平行移動ベクトルを求める。
-    rotation_matrix_to_south_pole, translate_vector_to_south_pole = plane_arranger.compute_transformation_matrices(vertices, polygons, development_data) # type: ignore
+    rotation_matrix_to_south_pole, translate_vector_to_south_pole = compute_transformation_matrices(vertices, polygons, development_data) # type: ignore
 
     # 行列方程式を解いて回転行列を計算
     # rotation_matrix_to_south_pole = solve_rotation_matrix_equation(center_0, south_pole)
