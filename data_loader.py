@@ -63,37 +63,28 @@ def save_data_to_pickle(data, file_name, use_google_drive=True):
         print(f"Error: データの保存に失敗しました - {e}")
 
 
-def prepare_coordinates_status_data(development_data):
+def write_data_to_csv(data, output_file="output.csv", fieldnames=None):
     """
-    development_dataから、coordinatesの存在状況を記録したリストを作成する関数。
+    与えられたデータをCSVファイルに書き出す汎用的な関数。
 
     Args:
-        development_data (dict): 展開図のデータ。
-
-    Returns:
-        list: 各面のcoordinatesの存在状況を記録したリスト。
+        data (list of dict): CSVファイルに書き出すデータ。各辞書は1行を表す。
+        output_file (str): 出力するCSVファイル名（デフォルトは "output.csv"）。
+        fieldnames (list, optional): CSVファイルのヘッダー。Noneの場合、dataの最初の要素からキーを取得。
     """
-    status_data = []
-    for face_index, face_data in development_data.items():
-        has_coordinates = "Yes" if "coordinates" in face_data and face_data["coordinates"] else "No"
-        status_data.append({"face_index": face_index, "has_coordinates": has_coordinates})
-    return status_data
+    if not data:
+        print("データが空です。CSVファイルは作成されません。")
+        return
 
-def export_coordinates_status_to_csv(status_data, output_file="coordinates_status.csv"):
-    """
-    coordinatesの存在状況を記録したデータをCSVファイルに書き出す関数。
+    if fieldnames is None:
+        fieldnames = data[0].keys()  # 最初の辞書からヘッダーを取得
 
-    Args:
-        status_data (list): 各面のcoordinatesの存在状況を記録したリスト。
-        output_file (str): 出力するCSVファイル名（デフォルトは "coordinates_status.csv"）。
-    """
-    # ヘッダーを定義
-    fieldnames = ["face_index", "has_coordinates"]
+    try:
+        with open(output_file, "w", newline="", encoding="utf-8") as csvfile:
+            writer = csv.DictWriter(csvfile, fieldnames=fieldnames)
+            writer.writeheader()  # ヘッダーを書き込む
+            writer.writerows(data)  # データを書き込む
+        print(f"データを '{output_file}' に保存しました。")
+    except Exception as e:
+        print(f"CSVファイルへの書き込みエラー: {e}")
 
-    # CSVファイルに書き込み
-    with open(output_file, "w", newline="", encoding="utf-8") as csvfile:
-        writer = csv.DictWriter(csvfile, fieldnames=fieldnames)
-        writer.writeheader()  # ヘッダーを書き込む
-        writer.writerows(status_data)
-
-    print(f"coordinatesの存在状況を '{output_file}' に保存しました。")
