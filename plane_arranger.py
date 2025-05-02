@@ -15,7 +15,6 @@ select_next_base_and_direction() : 次の基準面と探索方向を選択する
 import csv
 import numpy as np
 import pandas as pd
-import json
 import random
 import copy
 
@@ -810,14 +809,13 @@ def arrange_faces_random_walk(development_data, rotated_face_data, distance_side
 
     # 保存先のファイルパスを指定
     json_save_path = './development_data.json'
-
+    
     # JSON形式で保存するコード
-    with open(json_save_path, 'w', encoding='utf-8') as json_file:
-        json.dump(development_data_serializable, json_file, ensure_ascii=False, indent=4)
-
+    data_loader.save_data_to_json(development_data_serializable, json_save_path, use_google_drive=False)
     print(f"development_data を '{json_save_path}' に保存しました。")
 
     return development_data
+
 
 def create_developed_view_data(globe_shape_data):
     # 面0を、平面の基準面にする操作。
