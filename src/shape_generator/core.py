@@ -2,7 +2,6 @@
 このファイルには、正二十面体の頂点データと面のデータから、
 切頂二十面体の頂点データと面のデータを作成する関数群が入っています。
 '''
-
 import numpy as np
 from icosphere import icosahedron
 from scipy.spatial import distance_matrix
@@ -10,6 +9,7 @@ from itertools import permutations
 import numpy_indexed as npi
 
 from shape_generator import modifier
+
 
 def calculate_face_centers(vertices, faces):
     """

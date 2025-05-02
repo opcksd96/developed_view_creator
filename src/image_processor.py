@@ -13,7 +13,7 @@ from PIL import Image
 import matplotlib.pyplot as plt
 # import japanize_matplotlib  # japanize_matplotlib をインポート
 
-import data_loader
+import src.data_loader as data_loader
 # import utils
 
 

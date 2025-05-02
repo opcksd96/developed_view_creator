@@ -19,8 +19,8 @@ import random
 import copy
 
 # import shape_generator
-import data_loader
-import print_utils
+import src.data_loader as data_loader
+import src.print_utils as print_utils
 from utils import data
 from utils import geometry
 # import utils.utils as utils

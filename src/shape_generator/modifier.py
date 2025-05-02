@@ -4,7 +4,7 @@
 import numpy as np
 import pandas as pd
 
-import plane_arranger
+import src.plane_arranger as plane_arranger
 
 
 def rotate_to_south_pole(vertices, polygons):
@@ -59,7 +59,7 @@ def rotate_to_south_pole(vertices, polygons):
     face_data = development_data[0]
     face_data['coordinates'][0][1] = np.linalg.norm(np.array(vertex_0) - np.array(center_0))
     
-    # ほかの頂点な座標を計算する。
+    # ほかの頂点の座標を計算する。
     face_data = plane_arranger.calculate_coordinates(face_data, rotation_angle=2*np.pi/5)
     
     # face_data['coordinates']の各頂点にz座標=-r追加する。
