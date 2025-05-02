@@ -27,20 +27,20 @@ def dymax_projection(globe_shape_data, image_processing_data):
     x_coords = []
     y_coords = []
     point_colors = []
-    for i in range(xsize):
-        lon = np.linspace(-180, 180, int(xsize / speedup), endpoint=True)[i]
+    for i, lon in enumerate(np.linspace(-180, 180, int(xsize / speedup), endpoint=True)):
+        i = i * speedup
         if i % 200 == 0:
             print('{:+07.2f} '.format(lon), end='')
             stdout.flush()
-        for j in range(ysize):
-            lat = np.linspace(90, -90, int(ysize / speedup), endpoint=True)[j]
-
+        for j, lat in enumerate(np.linspace(90, -90, int(ysize / speedup), endpoint=True)):
+            j = j * speedup
             newx, newy = lonlat2dymax(globe_shape_data, lon, lat)
             newx_scaled = int(((newx - plot_area_center_x) / plot_size_x) * dymax_xsize + dymax_xsize / 2)
-            # newx_scaled = int(((newx + plot_area_center_x) / plot_size_x) * dymax_xsize + dymax_xsize / 2)
             newy_scaled = int(((newy - plot_area_center_y) / plot_size_y) * dymax_ysize + dymax_ysize / 2)
-            # newy_scaled = int(((newy + plot_area_center_y) / plot_size_y) * dymax_ysize + dymax_ysize / 2)
-
+            
+            # newx_scaled = int(newx * scale) - 1
+            # newy_scaled = int(newy * scale)
+            
             if 0 <= newx_scaled < dymax_xsize and 0 <= newy_scaled < dymax_ysize:
                 try:
                     pixel_color = im.getpixel((i % xsize, j % ysize))
@@ -80,7 +80,7 @@ def dymax_projection(globe_shape_data, image_processing_data):
     # plt.imshow(transformed_image_array)
     # plt.axis('off') # 軸を非表示にする
     plt.savefig(output_image_path)
-    plt.show() # 画像を表示
+    # plt.show() # 画像を表示
     
     # ダイマクションの結果を登録する。
     globe_shape_data['image_array'] =transformed_image_array # type: ignore

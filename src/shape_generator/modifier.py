@@ -5,6 +5,8 @@ import numpy as np
 import pandas as pd
 
 from plane_arranger import compute_transformation_matrices, calculate_coordinates
+# from utils.geometry import cartesian_to_polar
+from utils.geometry import polar_to_cartesian
 
 
 def rotate_to_south_pole(vertices, polygons):
@@ -39,9 +41,9 @@ def rotate_to_south_pole(vertices, polygons):
     # 面の中心と頂点0までの距離xを求める。
     vertex_0 = vertices[0]
 
-    # 頂点0の座標を(x, 0, -r)に指定して、座標を決定する。
+    # 頂点0の座標を(-x, 0, -r)に指定して、座標を決定する。
     # vertex_0_sp = [x, 0 -r]
-
+    # 正面が縫合面だとどうかと思う。
     # development_dataのフォーマットの形で、データを格納する。(ただし、z座標は落とす。)
     development_data = {}
     for face_index, polygon in enumerate(polygons):
@@ -56,9 +58,16 @@ def rotate_to_south_pole(vertices, polygons):
     # print(f'{vertex_0=}')
     # print(f'{center_0=}')
     # print(f'{development_data=}')
+    # vertex_0_sp = [-x, 0 -r]
     face_data = development_data[0]
-    face_data['coordinates'][0][1] = np.linalg.norm(np.array(vertex_0) - np.array(center_0))
-    
+    # 一旦、極座標にして180°回転
+    s = np.linalg.norm(np.array(vertex_0) - np.array(center_0))
+    # (s_r, _) = cartesian_to_polar(s, 0)
+    (x_np, y_np) = polar_to_cartesian(s, theta=np.deg2rad(0))
+    face_data['coordinates'][0][1] = x_np
+    face_data['coordinates'][0][2] = y_np
+    # vertex_0_sp = [x_np, y_np, -r]
+        
     # ほかの頂点の座標を計算する。
     face_data = calculate_coordinates(face_data, rotation_angle=2*np.pi/5)
     

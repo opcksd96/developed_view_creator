@@ -5,7 +5,12 @@ from PIL import Image
 import numpy as np
 
 
-def prepare_image_processing(globe_shape_data):
+def prepare_image_processing(globe_shape_data, 
+                            input_image_path='./input/publicdomainq-0021614hdq.jpg.pagespeed.ce.9U8YWjFlYY.jpg',  # 入力画像ファイルのパス
+                            output_image_path='./output/output.png',
+                            scale=300,
+                            speedup=1):  # 出力画像ファイルのパス
+
     # 展開図の領域を調べる
     x_min, x_max, y_min, y_max = 0, 0, 0, 0
     for i in globe_shape_data['projection_data'].keys():
@@ -61,20 +66,14 @@ def prepare_image_processing(globe_shape_data):
 
     # input_image_path = '/content/drive/MyDrive/320.jpg'  # 入力画像ファイルのパス
     # input_image_path = '/content/drive/MyDrive/world.topo.bathy.200411.3x5400x2700.jpg'
-    input_image_path = './input/publicdomainq-0021614hdq.jpg.pagespeed.ce.9U8YWjFlYY.jpg'  # 入力画像ファイルのパス
-    output_image_path = './output/output.png'  # 出力画像ファイルのパス
-
-    scale=300
-    speedup=1
+    # input_image_path = './input/publicdomainq-0021614hdq.jpg.pagespeed.ce.9U8YWjFlYY.jpg'  # 入力画像ファイルのパス
+    # output_image_path = './output/output.png'  # 出力画像ファイルのパス
 
     # 画像データを変換
     im = Image.open(input_image_path)
     xsize, ysize = im.size
     pixels = xsize * ysize
     # aspect_ratio = xsize / ysize
-
-    # dymax_xsize = int(np.sqrt(pixels * graphs_aspect_ratio))
-    # dymax_ysize = int(np.sqrt(pixels / graphs_aspect_ratio))
 
     # 最終作業の処理情報を出力 
     print('画像情報: ')
@@ -94,8 +93,16 @@ def prepare_image_processing(globe_shape_data):
     print(f'プロットエリアの中央座標: ({plot_area_center_x}, {plot_area_center_y})')
     print('-' * 50)
     print('出力情報: ')
-    dymax_xsize = int(np.sqrt(required_pixels * graphs_aspect_ratio))
-    dymax_ysize = int(np.sqrt(required_pixels / graphs_aspect_ratio))
+    if scale > 0:
+        dymax_xsize = int(np.sqrt(required_pixels * graphs_aspect_ratio) * (300 / scale))
+        dymax_ysize = int(np.sqrt(required_pixels / graphs_aspect_ratio) * (300 / scale))
+    elif scale == 0.0:
+        print('scaleが0だったので、規定の倍率(scale=300)で、プロジェクションします。')
+        dymax_xsize = int(np.sqrt(required_pixels * graphs_aspect_ratio) * (300 / scale))
+        dymax_ysize = int(np.sqrt(required_pixels / graphs_aspect_ratio) * (300 / scale))
+    else:
+        raise ValueError('想定外の値が代入されました。処理を中断します。')        
+
     print(f"出力画像サイズ: ({dymax_xsize}, {dymax_ysize})")  # 出力画像のサイズを表示
     print(f'出力画像のピクセル数: {dymax_xsize * dymax_ysize} px')
     print(f'出力/入力比: {(dymax_xsize * dymax_ysize) / (pixels)}')

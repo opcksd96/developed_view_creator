@@ -27,6 +27,8 @@
     globe_shape_data: 3D形状データを格納するオブジェクト。各処理ステップで更新されます。
     image_processing_data: 画像処理に必要なデータを格納するオブジェクト。
 """
+import argparse
+
 import shape_generator
 import plane_arranger
 import image_processor
@@ -36,6 +38,19 @@ import image_processor
 print('hello world')
 
 def main():
+    parser = argparse.ArgumentParser(description='画像処理スクリプト')
+    parser.add_argument('input', help='入力となる画像ファイルのパス')
+    parser.add_argument('output', help='出力先となる画像ファイルのパス')
+    parser.add_argument('scale', help='プロジェクションの精度')
+    parser.add_argument('speedup', help='プロジェクション時のスキップ量')
+    
+    args = parser.parse_args()
+    input_image_path = args.input
+    output_image_path = args.output
+    scale = int(args.scale)
+    speedup = int(args.speedup)
+    
+    
     # 切頂二十面体の頂点と面のデータと、その属性のリストを作成します。
     vertices, faces = shape_generator.generate_truncated_icosahedron()
 
@@ -51,7 +66,12 @@ def main():
     # ここまで2dの展開した展開図の作成の話
     # ここから画像処理の話
     # 展開図面上にプロジェクションする画像データを作成します。
-    image_processing_data = image_processor.prepare_image_processing(globe_shape_data)
+    image_processing_data = \
+        image_processor.prepare_image_processing(globe_shape_data, 
+                                                 input_image_path, 
+                                                 output_image_path,
+                                                 scale,
+                                                 speedup)
 
     # Dymax投影法で、展開図面上に画像のピクセルデータをプロジェクションします。
     image_processor.dymax_projection(globe_shape_data, image_processing_data)

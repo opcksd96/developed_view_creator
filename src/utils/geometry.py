@@ -47,6 +47,25 @@ def cartesian_to_polar(x, y):
 
     return r, theta
 
+def polar_to_cartesian(r, theta):
+    """
+    極座標を直交座標に変換する関数。
+
+    Args:
+        r (float): 半径。
+        theta (float): 角度（ラジアン）。
+
+    Returns:
+        tuple: 直交座標 (x, y)。
+            x: x 座標。
+            y: y 座標。
+    """
+    x = r * np.cos(theta)
+    y = r * np.sin(theta)
+
+    return x, y
+
+
 def spherical2lonlat(theta, phi):
     '''
     球面座標を経度(u or longitude)、緯度(v or latitude)に変換する関数
