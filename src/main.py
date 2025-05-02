@@ -37,8 +37,7 @@ print('hello world')
 
 def main():
     # 切頂二十面体の頂点と面のデータと、その属性のリストを作成します。
-    vertices, faces, centers, planar_normal_vectors, plane_equations_d = \
-        shape_generator.generate_truncated_icosahedron()
+    vertices, faces = shape_generator.generate_truncated_icosahedron()
 
     # この処理で行われたデータ処理を蓄積する辞書を作成します。
     globe_shape_data = shape_generator.create_globe_shape_data(vertices, faces)

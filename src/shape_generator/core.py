@@ -8,7 +8,6 @@ from scipy.spatial import distance_matrix
 from itertools import permutations
 import numpy_indexed as npi
 
-from shape_generator import calculate_face_centers
 from .modifier import rotate_to_south_pole
 
 
@@ -96,7 +95,7 @@ def find_polygons(reference_points, new_vertices, dist_matrix, num_sides):
     return polygons
 
 
-def generate_truncated_icosahedron_core():
+def generate_truncated_icosahedron():
     """
     切頂二十面体の頂点と面を生成します。
 
@@ -122,7 +121,10 @@ def generate_truncated_icosahedron_core():
     # 正五角形と正六角形の面を検出
     polygons_pentagon = find_polygons(vertices, new_vertices, dist_matrix, 5)
     polygons_hexagon = find_polygons(
-        calculate_face_centers(vertices, faces), new_vertices, dist_matrix, 6
+        [np.mean([vertices[v] for v in face], axis=0) for face in faces], 
+        new_vertices, 
+        dist_matrix,
+        6
     )
 
     # 全ての面を結合

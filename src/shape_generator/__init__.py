@@ -11,41 +11,8 @@ find_polygons() : 多角形の面を検出する関数。
 '''
 import numpy as np
 
-from .coordinate_calculation import calculate_face_centers, calculate_planar_normal_vectors, calculate_plane_equations_d
-from .core import generate_truncated_icosahedron_core
+from shape_generator.core import generate_truncated_icosahedron
 from utils import data, geometry, info
-
-
-def generate_truncated_icosahedron():
-    # 切頂二十面体を生成
-    vertices, faces = generate_truncated_icosahedron_core()
-    print(f'{vertices=}')
-
-    print('切頂二十面体の頂点の数:', len(vertices))
-    print('切頂二十面体の面の数:', len(faces))
-    if len(vertices) == 60 and len(faces) == 32:
-        print("切頂二十面体が生成されました。")
-
-    # 面の中心を計算する
-    centers = calculate_face_centers(vertices, faces)
-    print('面の中心の数:', len(centers))
-    if len(centers) == 32:
-        print("面の中心が計算されました。")
-
-    # 面の法線ベクトルを計算する
-    planar_normal_vectors = calculate_planar_normal_vectors(vertices, faces)
-    print('面の法線ベクトルの数:', len(planar_normal_vectors))
-    if len(planar_normal_vectors) == 32:
-        print("面の法線ベクトルが計算されました。")
-
-    # 平面方程式のdを計算する
-    plane_equations_d = calculate_plane_equations_d(vertices, faces, planar_normal_vectors)
-    print('平面方程式のdの数:', len(plane_equations_d))
-    if len(plane_equations_d) == 32:
-        print("平面方程式のdが計算されました。")
-
-    return vertices, faces, centers, planar_normal_vectors, plane_equations_d
-
 
 def initialize_globe_shape_data(globe_shape_data):
     """globe_shape_data を初期化する関数"""
@@ -266,3 +233,6 @@ def create_globe_shape_data(vertices, faces):
     globe_shape_data = calculate_face_constants(globe_shape_data)
     # print(f'{globe_shape_data=}')
     return globe_shape_data
+
+if __name__ == '__main__':
+    vertices, faces = generate_truncated_icosahedron()

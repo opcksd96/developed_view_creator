@@ -32,7 +32,7 @@
     
     projection_dataの構造
     globe_shape_data['projection_data'][i] = {  # i: 平面のインデックス番号(int64)
-            'face_type': '',                    # 平面の種類('pendagon' or 'hexagon')
+            'face_type': '',                    # 平面の種類('pentagon' or 'hexagon')
             'vertices3d': {},                   # 3d立体の座標の辞書(上の記述参照)
             'vertices2d': {},                   # 2d展開図の座標の辞書(上の記述参照)
             'center3d': {},                     # 3d立体の側面の中心座標(上の記述参照)
