@@ -17,7 +17,7 @@ import pandas as pd
 import numpy_indexed as npi
 
 import plane_arranger
-import utils
+import utils.utils as utils
 
 
 def calculate_face_centers(vertices, faces):

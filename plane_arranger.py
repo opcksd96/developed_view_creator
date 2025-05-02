@@ -19,8 +19,11 @@ import random
 import copy
 
 # import shape_generator
-import utils
 import data_loader
+import print_utils
+from utils import data
+from utils import geometry
+# import utils.utils as utils
 
 def calculate_coordinates(face_data, rotation_angle=np.pi/3):  # デフォルトの回転角度を設定
     """
@@ -425,7 +428,7 @@ def process_connected_face(development_data, rotated_face_data, base_face, searc
     center = calculate_center(development_data, base_face, shared_vertices, distance_side)
 
     # フォーマットして表示
-    utils.print_center_coordinates(center, message="計算された中心座標")
+    print_utils.print_center_coordinates(center, message="計算された中心座標")
 
     # y座標の範囲チェック
     if not (y_min <= center[1] <= y_max):
@@ -439,7 +442,7 @@ def process_connected_face(development_data, rotated_face_data, base_face, searc
     # 頂点インデックスを整列
     development_data[target_face]['coordinates'] = reorder_circular(rotated_face_data[target_face]['coordinates'], vertex_index1, vertex_index2)
     # 対象面の頂点インデックスをリスト形式で表示
-    utils.print_vertex_indices(development_data[target_face], message=f"面 {target_face} の頂点インデックス:")
+    print_utils.print_vertex_indices(development_data[target_face], message=f"面 {target_face} の頂点インデックス:")
 
     # 対象面の頂点座標を基準面からコピー
     for i in range(len(development_data[target_face]['coordinates'])):
@@ -447,7 +450,7 @@ def process_connected_face(development_data, rotated_face_data, base_face, searc
             development_data[target_face]['coordinates'][i][1:] = development_data[base_face]['coordinates'][search_direction][1:]
     print(f'対象面{target_face}の頂点座標を基準面{base_face}からコピーしました。')
     # 対象面のデータを表示
-    utils.print_development_data(development_data[target_face], message=f"面{target_face}のデータ:")
+    print_utils.print_development_data(development_data[target_face], message=f"面{target_face}のデータ:")
 
     # 各頂点の座標を計算
     rotation_angle = 2 * np.pi / 5 if target_face <= 11 else np.pi / 3
@@ -458,13 +461,13 @@ def process_connected_face(development_data, rotated_face_data, base_face, searc
     # 対象面の座標を整列(正六角形の場合)
     print(f"対象面の座標数: {len(development_data[target_face]['coordinates'])}")
     if len(development_data[target_face]['coordinates']) == 6:
-        utils.print_coordinates_as_dataframe(development_data[target_face]['coordinates'],  development_data[target_face]['center'], message="reorder_hexagon_coordinates実行前:")
+        print_utils.print_coordinates_as_dataframe(development_data[target_face]['coordinates'],  development_data[target_face]['center'], message="reorder_hexagon_coordinates実行前:")
         development_data[target_face]['coordinates'] = reorder_hexagon_coordinates(development_data[target_face])
         print('対象面の座標を整列しました。')
-        utils.print_coordinates_as_dataframe(development_data[target_face]['coordinates'], development_data[target_face]['center'], message="reorder_hexagon_coordinates実行後:")
+        print_utils.print_coordinates_as_dataframe(development_data[target_face]['coordinates'], development_data[target_face]['center'], message="reorder_hexagon_coordinates実行後:")
 
     # 整列された頂点を DataFrame 形式で表示
-    utils.print_development_data(development_data[target_face], message=f"面{target_face}のデータ:")
+    print_utils.print_development_data(development_data[target_face], message=f"面{target_face}のデータ:")
 
     # 対象面を訪問済みに追加
     visited_faces.add(target_face)
@@ -786,7 +789,19 @@ def arrange_faces_random_walk(development_data, rotated_face_data, distance_side
     print(f'スキップ回数: {skip_count}')
 
     # CSVファイルに出力
-    utils.export_exploration_status_to_csv(explored_directions)
+    file_name = 'exploration_status.csv'
+    status_data = []
+    for face_index, directions in explored_directions.items():
+        row = {"face_index": face_index}
+        for i in range(6):
+            row[f"direction_{i}"] = 'o' if i in directions else ' ' # type: ignore
+        status_data.append(row)
+    fieldnames = ["face_index"] + [f"direction_{i}" for i in range(6)] # ヘッダーを定義
+
+    data_loader.save_data_to_csv(status_data, file_name, fieldnames=fieldnames, use_google_drive=False)
+
+    print(f"探索状況を '{file_name}' に保存しました。")
+
     # print("探索状況を 'exploration_status.csv' に保存しました。")
 
     # 座標の存在状況を 'coordinates_status.csv' に保存する
@@ -800,14 +815,14 @@ def arrange_faces_random_walk(development_data, rotated_face_data, distance_side
 
     # CSVファイルに書き出す
     output_file="coordinates_status.csv"
-    data_loader.save_data_to_csv(status_data, output_file, fieldnames)
+    data_loader.save_data_to_csv(status_data, output_file, fieldnames, use_google_drive=False)
     # print("座標の存在状況を 'coordinates_status.csv' に保存しました。")
 
     # calculate_angles(rotated_face_data)
     # print("各面の角度を計算しました。")
 
     # numpy.ndarray をリストに変換して保存
-    development_data_serializable = utils.convert_ndarray_to_list(development_data)
+    development_data_serializable = data.convert_ndarray_to_list(development_data)
 
     # 保存先のファイルパスを指定
     json_save_path = './development_data.json'
@@ -893,17 +908,17 @@ def create_developed_view_data(globe_shape_data):
 
             # 頂点座標を球面座標に変換する。
             if np.isclose(local_coordinates_z, 0.0):
-                r, theta = utils.cartesian_to_polar(local_coordinates_x, local_coordinates_y)
+                r, theta = geometry.cartesian_to_polar(local_coordinates_x, local_coordinates_y)
             else:
                 raise ValueError('z座標が 0.0 ではありませんでした。処理を中止します。')
             # theta を 0 <= theta < 360 の範囲に収める。
             theta = np.mod(np.rad2deg(theta), 360)
             globe_shape_data['projection_data'][face_index]['vertices2d'][vertex2d_index] = {
-                'x': utils.set_near_zero_to_zero(x),
-                'y': utils.set_near_zero_to_zero(y),
-                'z': utils.set_near_zero_to_zero(z),
-                'r': utils.set_near_zero_to_zero(r),
-                'theta': utils.set_near_zero_to_zero(theta)
+                'x': data.set_near_zero_to_zero(x),
+                'y': data.set_near_zero_to_zero(y),
+                'z': data.set_near_zero_to_zero(z),
+                'r': data.set_near_zero_to_zero(r),
+                'theta': data.set_near_zero_to_zero(theta)
             }
 
     # print(globe_shape_data['projection_data'])
@@ -928,7 +943,7 @@ def create_developed_view_data(globe_shape_data):
         globe_shape_data['projection_data'][face_index]['translation_vector'] = translation_vectors[face_index]
 
     # 完成した2dデータをもとに各面の最近接平面のインデックスのリストを保管する。
-    globe_shape_data['adjacency_data'] = utils.create_adjacency_data_by_intersection_ordered_revised(globe_shape_data)
+    globe_shape_data['adjacency_data'] = geometry.create_adjacency_data_by_intersection_ordered_revised(globe_shape_data)
     # print(globe_shape_data['adjacency_data'])
 
     # load_data_from_pickle 関数を使用してデータを読み込む
