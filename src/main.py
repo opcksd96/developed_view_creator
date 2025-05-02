@@ -28,8 +28,8 @@
     image_processing_data: 画像処理に必要なデータを格納するオブジェクト。
 """
 import shape_generator
-import plane_arranger as plane_arranger
-import image_processor as image_processor
+import plane_arranger
+import image_processor
 # import utils
 # from globe_shape_data import GlobeShapeData
 
