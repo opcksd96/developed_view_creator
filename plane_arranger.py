@@ -793,12 +793,14 @@ def arrange_faces_random_walk(development_data, rotated_face_data, distance_side
     # データを準備
     status_data = []
     fieldnames = ["face_index", "has_coordinates"]  # ヘッダーを定義
+
     for face_index, face_data in development_data.items():
         has_coordinates = "Yes" if "coordinates" in face_data and face_data["coordinates"] else "No"
         status_data.append({"face_index": face_index, "has_coordinates": has_coordinates})
+
     # CSVファイルに書き出す
     output_file="coordinates_status.csv"
-    data_loader.write_data_to_csv(status_data, output_file, fieldnames)
+    data_loader.save_data_to_csv(status_data, output_file, fieldnames)
     # print("座標の存在状況を 'coordinates_status.csv' に保存しました。")
 
     # calculate_angles(rotated_face_data)
