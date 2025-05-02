@@ -17,7 +17,9 @@ import pandas as pd
 import numpy_indexed as npi
 
 import plane_arranger
-import utils.utils as utils
+from utils import data
+from utils import geometry
+from utils import info
 
 
 def calculate_face_centers(vertices, faces):
@@ -386,18 +388,18 @@ def create_globe_shape_data(vertices, faces):
         x, y, z = vertex
 
         # 頂点座標を球面座標に変換する。
-        r, theta, phi, u, v = utils.cartesian_to_spherical(x, y, z)
+        r, theta, phi, u, v = geometry.cartesian_to_spherical(x, y, z)
 
         # 数値データを辞書に格納する
         globe_shape_data['vertices'][i] = {
-            'x': utils.set_near_zero_to_zero(x), 
-            'y': utils.set_near_zero_to_zero(y),
-            'z': utils.set_near_zero_to_zero(z),
-            'r': utils.set_near_zero_to_zero(r),
-            'theta': utils.set_near_zero_to_zero(theta),
-            'phi': utils.set_near_zero_to_zero(phi),
-            'u': utils.set_near_zero_to_zero(u),
-            'v': utils.set_near_zero_to_zero(v)}
+            'x': data.set_near_zero_to_zero(x), 
+            'y': data.set_near_zero_to_zero(y),
+            'z': data.set_near_zero_to_zero(z),
+            'r': data.set_near_zero_to_zero(r),
+            'theta': data.set_near_zero_to_zero(theta),
+            'phi': data.set_near_zero_to_zero(phi),
+            'u': data.set_near_zero_to_zero(u),
+            'v': data.set_near_zero_to_zero(v)}
 
     # 面の頂点座標を登録する。
     # 面のインデックス番号でループ
@@ -416,7 +418,7 @@ def create_globe_shape_data(vertices, faces):
     # center3d の計算
     for face_index in range(len(globe_shape_data['projection_data'])):
         # 面の頂点座標を取得する。
-        vertices3d = utils.get_face_vertices_3d(globe_shape_data, face_index)
+        vertices3d = info.get_face_vertices_3d(globe_shape_data, face_index)
 
         # 頂点座標をリストに格納する。
         vertices3d_list = list()
@@ -427,21 +429,21 @@ def create_globe_shape_data(vertices, faces):
         x, y, z = np.mean(vertices3d_list, axis=0)
 
         # 頂点座標を球面座標に変換する。
-        r, theta, phi, u, v = utils.cartesian_to_spherical(x, y, z)
+        r, theta, phi, u, v = geometry.cartesian_to_spherical(x, y, z)
 
         # 結果を表示する。
         # display(x, y, z, r, np.rad2deg(theta), np.rad2deg(phi), u, v)
 
         # 数値データを辞書に格納する
         globe_shape_data['projection_data'][face_index]['center3d'] = {
-            'x': utils.set_near_zero_to_zero(x), 
-            'y': utils.set_near_zero_to_zero(y),
-            'z': utils.set_near_zero_to_zero(z),
-            'r': utils.set_near_zero_to_zero(r),
-            'theta': utils.set_near_zero_to_zero(theta),
-            'phi': utils.set_near_zero_to_zero(phi),
-            'u': utils.set_near_zero_to_zero(u),
-            'v': utils.set_near_zero_to_zero(v)
+            'x': data.set_near_zero_to_zero(x), 
+            'y': data.set_near_zero_to_zero(y),
+            'z': data.set_near_zero_to_zero(z),
+            'r': data.set_near_zero_to_zero(r),
+            'theta': data.set_near_zero_to_zero(theta),
+            'phi': data.set_near_zero_to_zero(phi),
+            'u': data.set_near_zero_to_zero(u),
+            'v': data.set_near_zero_to_zero(v)
         }
 
         # 結果を表示する。
@@ -453,7 +455,7 @@ def create_globe_shape_data(vertices, faces):
     for face_index in range(len(globe_shape_data['projection_data'])):
         # 頂点座標と中心座標を取得
         # 面の頂点座標を取得する。
-        vertices3d = utils.get_face_vertices_3d(globe_shape_data, face_index)
+        vertices3d = info.get_face_vertices_3d(globe_shape_data, face_index)
 
         # 頂点座標をリストに格納する。
         coordinates = list()
@@ -461,7 +463,7 @@ def create_globe_shape_data(vertices, faces):
             coordinates.append(vertex3d['coordinates'])
 
         # 面の中心座標を取得する。
-        center3d = utils.get_face_center3d(globe_shape_data, face_index)
+        center3d = info.get_face_center3d(globe_shape_data, face_index)
 
         # 3つの頂点の座標から、2つのベクトルを計算
         v1 = np.array(coordinates[1]) - np.array(coordinates[0])
@@ -481,17 +483,17 @@ def create_globe_shape_data(vertices, faces):
 
         # 数値データを辞書に格納する
         globe_shape_data['projection_data'][face_index]['plane_equation'] = {
-            'a': utils.set_near_zero_to_zero(a), 
-            'b': utils.set_near_zero_to_zero(b),
-            'c': utils.set_near_zero_to_zero(c),
-            'd': utils.set_near_zero_to_zero(d)
+            'a': data.set_near_zero_to_zero(a), 
+            'b': data.set_near_zero_to_zero(b),
+            'c': data.set_near_zero_to_zero(c),
+            'd': data.set_near_zero_to_zero(d)
             }
 
         # 係数を表示する。
         # display(['a: ', a, 'b: ', b, 'c:' , c, 'd: ', d])  # 例: [a, b, c, d] = [0.0, 0.0, 1.0, -1.0]  # 例: [a, b, c, d])
 
     # 各定数情報を保存する。
-    utils.calculate_face_constant(globe_shape_data)
+    data.calculate_face_constant(globe_shape_data)
     # print(globe_shape_data['faces'])
 
     return globe_shape_data
