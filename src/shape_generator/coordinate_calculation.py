@@ -1,9 +1,11 @@
 import numpy as np
 
 
+### ! 削除予定
+### TODO: 単一の平面を受け取るように改修
 def calculate_face_centers(vertices, faces):
     """
-    面の中心を計算します。
+    面の中心座標を計算します。
 
     Args:
     vertices (np.ndarray): 頂点の座標リスト。各行が1つの頂点のx, y, z座標を表します。
@@ -15,10 +17,11 @@ def calculate_face_centers(vertices, faces):
     # 各面について、その面を構成する頂点の座標の平均を計算し、それを面の中心とします。
     return [np.mean([vertices[v] for v in face], axis=0) for face in faces]
 
-
+### ! 削除予定
+### TODO: 単一の平面を受け取るように改修
 def calculate_planar_normal_vectors(vertices, polygons):
     """
-    面の法線ベクトルを計算します。
+    平面方程式を計算して、各係数(a, b, c, d)を計算します。
 
     Args:
     vertices (np.ndarray): 頂点の座標リスト。
@@ -41,9 +44,11 @@ def calculate_planar_normal_vectors(vertices, polygons):
     return planar_normal_vectors
 
 
+### ! 削除予定
+### TODO: 単一の平面を受け取るように改修
 def calculate_plane_equations_d(vertices, polygons, planar_normal_vectors):
     """
-    平面方程式のdを計算します。
+    各面の平面方程式のdを計算します。
 
     Args:
     vertices (np.ndarray): 頂点の座標リスト。

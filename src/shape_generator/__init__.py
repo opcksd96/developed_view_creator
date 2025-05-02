@@ -9,7 +9,6 @@ calculate_face_centers() : 面の中心を計算する関数。
 is_valid_polygon() : 多角形が有効かどうかをチェックする関数。
 find_polygons() : 多角形の面を検出する関数。
 '''
-import copy
 import numpy as np
 
 from .coordinate_calculation import calculate_face_centers, calculate_planar_normal_vectors, calculate_plane_equations_d
