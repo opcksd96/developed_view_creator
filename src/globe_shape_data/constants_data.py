@@ -18,13 +18,13 @@ class ConstantsData:
             self.__vertices = vertices
             self.__faces = faces
         
-            # 3d立体の仮想外接球の半径の値
-            self._earth_radius = (
+            #* 3d立体の仮想外接球の半径の値を計算
+            self._earth_radius = np.linalg.norm(
                 [np.float64(vertices[0][0]), 
                 np.float64(vertices[0][1]), 
                 np.float64(vertices[0][2])])
 
-            # 正五角形の面の中心から頂点(outer)と辺(inner)までの距離を計算
+            #* 正五角形の面の中心から頂点(outer)と辺(inner)までの距離を計算
             coordinates = [vertices[index] for index in faces[0]]
             vertex0 = np.array(coordinates[0])
             vertex1 = np.array(coordinates[1])
@@ -36,6 +36,7 @@ class ConstantsData:
             self._inner_radius_pentagon = np.linalg.norm(mean_point - center)
             self._outer_radius_pentagon = np.linalg.norm(vertex0 - center)
 
+            #* 正六角形の面の中心から頂点(outer)と辺(inner)までの距離を計算
             coordinates12 = [vertices[index] for index in faces[12]]
             vertex12_0 = np.array(coordinates12[0])
             vertex12_1 = np.array(coordinates12[1])
@@ -86,7 +87,6 @@ class ConstantsData:
         """正六角形の面の中心から頂点までの距離を設定します。"""
         self._outer_radius_hexagon = value
     
-
     def set_near_zero_to_zero(self, num, threshold=1e-10):
         """
         数値を受け取り、e-10オーダー以下であれば0.0を返す関数
