@@ -19,6 +19,7 @@
         'u': np.float64(u),                 # UV座標系のU座標(np.float64)
         'v': np.float64(v)                  # UV座標系のV座標(np.float64)
     }
+
     vertices2d,center2dのデータ構造
     vertices2d = { n:                       # インデックス番号(int64)
         'x': np.float64(x),                 # 頂点のx座標(np.float64)
@@ -27,6 +28,7 @@
         'r': np.float64(r),                 # 立体の面の中心座標からの距離(np.float64)
         'theta': np.float64(theta),         # 極座標形式の回転角Θ(rad)(np.float64)
     }
+
     facesのデータ構造
     faces = [P0, P1, P2, P3, P4, (P5)]      # リスト形式(P1,P2,... = int64)
     
@@ -42,6 +44,7 @@
             "transformation_matrix": [],        # 3d立体の各頂点を2d展開図の所定の位置に一次変換する回転行列(3x3リスト)
             "translation_vector": [],           # 3d立体の各頂点を2d展開図の所定の位置に一次変換する平行移動ベクトル([np.float64(x), np.float64(y), np.float64(z)])
         }
+
     adjacency_dataのデータ構造
     adjacency_data = {
         0: [L1, L2, L3, L4, (L5)],               # 各平面の隣接平面のリスト(int64)

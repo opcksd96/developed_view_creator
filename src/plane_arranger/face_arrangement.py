@@ -2,8 +2,8 @@ import csv
 import random
 import numpy as np
 
-import data_loader
-import print_utils
+import utils.data_loader as data_loader
+import utils.print_utils as print_utils
 from plane_arranger.coordinate_calculation import calculate_coordinates
 from utils import data
 

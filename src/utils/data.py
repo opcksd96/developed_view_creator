@@ -24,6 +24,7 @@ def set_near_zero_to_zero(num, threshold=1e-10):
     else:
         raise TypeError(f"Unexpected type: {type(num)}")  # 予期しない型の場合はエラーを発生させる
 
+
 def convert_ndarray_to_list(data):
     if isinstance(data, np.ndarray):
         return data.tolist()

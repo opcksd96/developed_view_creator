@@ -4,7 +4,7 @@
 import numpy as np
 import matplotlib.pyplot as plt
 
-import data_loader
+import utils.data_loader as data_loader
 from .data_generator import create_parallels_data, create_meridians_data  # データ生成モジュールをインポート
 
 
