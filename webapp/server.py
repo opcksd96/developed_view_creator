@@ -16,7 +16,7 @@ import uuid
 import shutil
 import time
 from concurrent.futures import ThreadPoolExecutor
-from fastapi import FastAPI, UploadFile, File, Form, Query
+from fastapi import FastAPI, UploadFile, File, Form, Query, HTTPException
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import JSONResponse, FileResponse, Response
 from pydantic import BaseModel
@@ -34,6 +34,34 @@ app = FastAPI(title="HISTORICA - The Map Unfolder")
 # バックグラウンド投影ジョブ管理（長時間処理でのHTTPタイムアウト / Load failed 防止）
 _executor = ThreadPoolExecutor(max_workers=2)
 JOBS: dict[str, dict] = {}
+
+# アップロード上限（公開デモ向け: 5MB）
+MAX_UPLOAD_BYTES = 5 * 1024 * 1024
+
+class UploadTooLargeError(ValueError):
+    """アップロードがサイズ上限を超えたときに投げる。"""
+    pass
+
+def _save_upload_limited(file: UploadFile, dest: str) -> int:
+    """アップロードを上限付きで保存する。超過したら書きかけファイルを消して例外を投げる。"""
+    written = 0
+    try:
+        with open(dest, "wb") as buffer:
+            while True:
+                chunk = file.file.read(1024 * 1024)
+                if not chunk:
+                    break
+                written += len(chunk)
+                if written > MAX_UPLOAD_BYTES:
+                    raise UploadTooLargeError(
+                        "ファイルサイズが上限の5MBを超えています。5MB以下の画像を選んでください。"
+                    )
+                buffer.write(chunk)
+    except UploadTooLargeError:
+        if os.path.exists(dest):
+            os.remove(dest)
+        raise
+    return written
 
 # Ensure directories exist
 os.makedirs("webapp/outputs", exist_ok=True)
@@ -229,8 +257,10 @@ def project(
     last_upload_path = "webapp/uploads/last_upload.jpg"
     if input_type == 'globe' and file:
         upload_path = f"webapp/uploads/{job_id}_{file.filename}"
-        with open(upload_path, "wb") as buffer:
-            shutil.copyfileobj(file.file, buffer)
+        try:
+            _save_upload_limited(file, upload_path)
+        except UploadTooLargeError as e:
+            raise HTTPException(status_code=413, detail=str(e))
         # キャッシュも更新
         with open(last_upload_path, "wb") as buffer:
             with open(upload_path, "rb") as src:
@@ -316,8 +346,7 @@ def get_preview(
         last_upload_path = "webapp/uploads/last_upload.jpg"
         input_im = None
         if file:
-            with open(last_upload_path, "wb") as buffer:
-                shutil.copyfileobj(file.file, buffer)
+            _save_upload_limited(file, last_upload_path)
             input_im = Image.open(last_upload_path).convert('RGB')
         elif os.path.exists(last_upload_path) and input_type == 'globe':
             # ファイルが送られてこなかったが、過去のアップロードがある場合は再利用
@@ -373,6 +402,8 @@ def get_preview(
         preview_path = f"webapp/outputs/{preview_filename}"
         final_preview.save(preview_path)
         return {"status": "success", "preview_url": f"/outputs/{preview_filename}"}
+    except UploadTooLargeError as e:
+        return JSONResponse(status_code=413, content={"status": "error", "message": str(e)})
     except Exception as e:
         import traceback
         traceback.print_exc()

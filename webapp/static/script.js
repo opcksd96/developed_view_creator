@@ -61,6 +61,19 @@ function debouncedUpdatePreview() {
     previewTimeout = setTimeout(updatePreview, 300);
 }
 
+// アップロード上限（サーバー側の制限と一致させる: 5MB）
+const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
+const UPLOAD_TOO_LARGE_MSG = 'ファイルサイズが上限の5MBを超えています。5MB以下の画像を選んでください。';
+
+const imageUploadInput = document.getElementById('image-upload');
+if (imageUploadInput) {
+    imageUploadInput.addEventListener('change', () => {
+        if (imageUploadInput.files.length > 0 && imageUploadInput.files[0].size > MAX_UPLOAD_BYTES) {
+            alert(UPLOAD_TOO_LARGE_MSG);
+        }
+    });
+}
+
 async function updatePreview() {
     const previewImg = document.getElementById('base-map-preview');
     const loading = document.getElementById('base-map-loading');
@@ -86,7 +99,8 @@ async function updatePreview() {
         formData.append('offset_lat', getVal('offset-lat'));
 
         const fileInput = document.getElementById('image-upload');
-        if (currentInputType === 'globe' && fileInput && fileInput.files.length > 0) {
+        if (currentInputType === 'globe' && fileInput && fileInput.files.length > 0
+            && fileInput.files[0].size <= MAX_UPLOAD_BYTES) {
             formData.append('file', fileInput.files[0]);
         }
 
@@ -290,6 +304,9 @@ async function runProjection() {
             console.log("Mode: Globe");
             const fileInput = document.getElementById('image-upload');
             if (fileInput && fileInput.files.length > 0) {
+                if (fileInput.files[0].size > MAX_UPLOAD_BYTES) {
+                    throw new Error(UPLOAD_TOO_LARGE_MSG);
+                }
                 formData.append('file', fileInput.files[0]);
             }
         } else {
@@ -321,7 +338,9 @@ async function runProjection() {
         
         if (!response.ok) {
             const errorText = await response.text();
-            throw new Error(`Server returned ${response.status}: ${errorText}`);
+            let msg = errorText;
+            try { const j = JSON.parse(errorText); if (j.detail) msg = j.detail; } catch (_) {}
+            throw new Error(`Server returned ${response.status}: ${msg}`);
         }
 
         let data = await response.json();
