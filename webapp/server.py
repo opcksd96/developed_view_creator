@@ -26,6 +26,7 @@ from PIL import Image
 
 
 from src.pipeline_runner import PipelineRunner
+from src.image_processor.mollweide import convert_file_inplace as _convert_mollweide_inplace
 from src.utils.pdf_exporter import build_a4_landscape_pdf_bytes
 from src.utils.star_presets import list_presets_detailed
 
@@ -62,6 +63,16 @@ def _save_upload_limited(file: UploadFile, dest: str) -> int:
             os.remove(dest)
         raise
     return written
+
+# イースターエッグ: ファイル名にモルワイデ指定が含まれていたら、
+# アップロード画像をモルワイデ図法→正距円筒図法に変換してから処理する（UIには出さない）
+_MOLLWEIDE_TOKENS = ("mollweide", "molweide", "モルワイデ", "モルワイド")
+
+def _maybe_convert_mollweide(path: str, filename: str) -> None:
+    name = (filename or "").lower()
+    if any(token in name for token in _MOLLWEIDE_TOKENS):
+        print(f"--- Easter egg: Mollweide -> Equirectangular conversion for {filename} ---")
+        _convert_mollweide_inplace(path)
 
 # Ensure directories exist
 os.makedirs("webapp/outputs", exist_ok=True)
@@ -261,6 +272,7 @@ def project(
             _save_upload_limited(file, upload_path)
         except UploadTooLargeError as e:
             raise HTTPException(status_code=413, detail=str(e))
+        _maybe_convert_mollweide(upload_path, file.filename)
         # キャッシュも更新
         with open(last_upload_path, "wb") as buffer:
             with open(upload_path, "rb") as src:
@@ -347,6 +359,7 @@ def get_preview(
         input_im = None
         if file:
             _save_upload_limited(file, last_upload_path)
+            _maybe_convert_mollweide(last_upload_path, file.filename)
             input_im = Image.open(last_upload_path).convert('RGB')
         elif os.path.exists(last_upload_path) and input_type == 'globe':
             # ファイルが送られてこなかったが、過去のアップロードがある場合は再利用
