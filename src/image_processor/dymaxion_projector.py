@@ -2,10 +2,13 @@
 
 '''
 from sys import stdout
-import numpy as np
+
 import matplotlib.pyplot as plt
+import numpy as np
+
 # from PIL import Image
 from .coordinate_converter import lonlat2dymax  # 座標変換モジュールをインポート
+
 
 def dymax_projection(globe_shape_data, image_processing_data):
     # input_image_path = image_processing_data['input_image_path']
@@ -22,21 +25,39 @@ def dymax_projection(globe_shape_data, image_processing_data):
     plot_area_center_y = image_processing_data['plot_area_center_y']
     dymax_xsize = image_processing_data['dymax_xsize']
     dymax_ysize = image_processing_data['dymax_ysize']
+    add_grid = image_processing_data.get('add_grid', False)
+    projection = image_processing_data.get('projection', 'equirectangular')
     
+    # speedup が 0 以下の場合の対策
+    effective_speedup = max(1, speedup)
+
     # 画像データの変換作業をする。
     x_coords = []
     y_coords = []
     point_colors = []
-    for i, lon in enumerate(np.linspace(-180, 180, int(xsize / speedup), endpoint=True)):
-        i = i * speedup
+    for i, lon in enumerate(np.linspace(-180, 180, int(xsize / effective_speedup), endpoint=True)):
+        i = i * effective_speedup
         if i % 200 == 0:
             print('{:+07.2f} '.format(lon), end='')
             stdout.flush()
-        for j, lat in enumerate(np.linspace(90, -90, int(ysize / speedup), endpoint=True)):
-            j = j * speedup
+        for j_idx, lat_lin in enumerate(np.linspace(90, -90, int(ysize / effective_speedup), endpoint=True)):
+            j = j_idx * effective_speedup
+            
+            if projection == 'mercator':
+                # メルカトル図法として緯度を計算
+                psi_max = np.pi * ysize / xsize
+                psi = psi_max * (1.0 - 2.0 * j / ysize)
+                lat = np.degrees(2.0 * np.arctan(np.exp(psi)) - np.pi/2.0)
+            else:
+                # 正距円筒図法（デフォルト）
+                lat = lat_lin
+
             newx, newy = lonlat2dymax(globe_shape_data, lon, lat)
-            newx_scaled = int(((newx - plot_area_center_x) / plot_size_x) * dymax_xsize + dymax_xsize / 2)
-            newy_scaled = int(((newy - plot_area_center_y) / plot_size_y) * dymax_ysize + dymax_ysize / 2)
+            if plot_size_x != 0 and plot_size_y != 0:
+                newx_scaled = int(((newx - plot_area_center_x) / plot_size_x) * dymax_xsize + dymax_xsize / 2)
+                newy_scaled = int(((newy - plot_area_center_y) / plot_size_y) * dymax_ysize + dymax_ysize / 2)
+            else:
+                newx_scaled, newy_scaled = -1, -1
             
             # newx_scaled = int(newx * scale) - 1
             # newy_scaled = int(newy * scale)
@@ -83,4 +104,4 @@ def dymax_projection(globe_shape_data, image_processing_data):
     # plt.show() # 画像を表示
     
     # ダイマクションの結果を登録する。
-    globe_shape_data['image_array'] =transformed_image_array # type: ignore
+    globe_shape_data.image_array = transformed_image_array # type: ignore

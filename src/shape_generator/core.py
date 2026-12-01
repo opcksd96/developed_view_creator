@@ -2,11 +2,12 @@
 このファイルには、正二十面体の頂点データと面のデータから、
 切頂二十面体の頂点データと面のデータを作成する関数群が入っています。
 '''
+from itertools import permutations
+
 import numpy as np
+import numpy_indexed as npi
 from icosphere import icosahedron
 from scipy.spatial import distance_matrix
-from itertools import permutations
-import numpy_indexed as npi
 
 from .modifier import rotate_to_south_pole
 
@@ -95,45 +96,199 @@ def find_polygons(reference_points, new_vertices, dist_matrix, num_sides):
     return polygons
 
 
-def generate_truncated_icosahedron():
-    """
-    切頂二十面体の頂点と面を生成します。
+def generate_tetrahedron():
+    v = np.array([[1, 1, 1], [1, -1, -1], [-1, 1, -1], [-1, -1, 1]], dtype=float)
+    f = [[0, 1, 2], [0, 2, 3], [0, 3, 1], [1, 3, 2]]
+    return v.tolist(), f
 
-    Returns:
-    tuple: 頂点のリストと面のリストのタプル。
-    """
+def generate_cube():
+    v = []
+    for x in [-1, 1]:
+        for y in [-1, 1]:
+            for z in [-1, 1]:
+                v.append([float(x), float(y), float(z)])
+    f = [[0, 1, 3, 2], [4, 5, 7, 6], [0, 1, 5, 4], [2, 3, 7, 6], [0, 2, 6, 4], [1, 3, 7, 5]]
+    return v, f
 
-    # 正二十面体の頂点と面を取得
+def generate_octahedron():
+    v = [[1.0, 0, 0], [-1.0, 0, 0], [0, 1.0, 0], [0, -1.0, 0], [0, 0, 1.0], [0, 0, -1.0]]
+    f = [[0, 2, 4], [0, 4, 3], [0, 3, 5], [0, 5, 2], [1, 2, 4], [1, 4, 3], [1, 3, 5], [1, 5, 2]]
+    return v, f
+
+def generate_icosahedron():
     vertices, faces = icosahedron()
+    return vertices.tolist(), faces.tolist() if hasattr(faces, 'tolist') else faces
 
-    # 切頂二十面体の頂点を生成
-    new_vertices = []
-    for face in faces:
-        for i in range(3):
-            v1 = vertices[face[i]]
-            v2 = vertices[face[(i + 1) % 3]]
-            new_vertices.extend([(v1 + 2 * v2) / 3, (2 * v1 + v2) / 3])
-            new_vertices = np.unique(new_vertices, axis=0).tolist()  # type: ignore # 重複を削除
-
-    # 頂点間の距離行列を計算
-    dist_matrix = distance_matrix(new_vertices, new_vertices)
-
-    # 正五角形と正六角形の面を検出
-    polygons_pentagon = find_polygons(vertices, new_vertices, dist_matrix, 5)
-    polygons_hexagon = find_polygons(
-        [np.mean([vertices[v] for v in face], axis=0) for face in faces], 
-        new_vertices, 
-        dist_matrix,
-        6
-    )
-
-    # 全ての面を結合
-    polygons = polygons_pentagon + polygons_hexagon
-
-    # 面0の中心を南極点に合わせて回転させる。
-    rotated_vertices, polygons = rotate_to_south_pole(new_vertices, polygons)
-
-    # 頂点座標を正規化する。
-    rotated_vertices = [(np.array(v) / np.linalg.norm(np.array(v))).tolist() for v in rotated_vertices]
+def generate_dodecahedron():
+    phi = (1 + np.sqrt(5)) / 2
+    inv_phi = 1 / phi
+    v = []
     
-    return rotated_vertices, polygons
+    # 1. (±1, ±1, ±1)
+    for x in [-1, 1]:
+        for y in [-1, 1]:
+            for z in [-1, 1]:
+                v.append([float(x), float(y), float(z)])
+                
+    # 2. (0, ±1/phi, ±phi)
+    for y in [-inv_phi, inv_phi]:
+        for z in [-phi, phi]:
+            v.append([0.0, float(y), float(z)])
+            
+    # 3. (±1/phi, ±phi, 0)
+    for x in [-inv_phi, inv_phi]:
+        for y in [-phi, phi]:
+            v.append([float(x), float(y), 0.0])
+            
+    # 4. (±phi, 0, ±1/phi)
+    for x in [-phi, phi]:
+        for z in [-inv_phi, inv_phi]:
+            v.append([float(x), 0.0, float(z)])
+            
+    v = np.unique(np.round(v, 8), axis=0).tolist()
+    
+    # 頂点間の距離行列から辺（最小距離）を特定
+    dist_matrix = distance_matrix(v, v)
+    min_dist = np.min(dist_matrix[dist_matrix > 0])
+    
+    # 隣接リストの作成
+    adj = {i: [] for i in range(len(v))}
+    for i in range(len(v)):
+        for j in range(len(v)):
+            if i != j and np.isclose(dist_matrix[i, j], min_dist):
+                adj[i].append(j)
+                
+    # 長さ5のサイクル（正五角形の面）を検出
+    polygons = []
+    def find_cycles(node, start, path):
+        if len(path) == 5:
+            if start in adj[node]:
+                # サイクル発見。一意な表現に正規化
+                min_idx = path.index(min(path))
+                cycle = path[min_idx:] + path[:min_idx]
+                if cycle[1] > cycle[-1]:
+                    cycle = [cycle[0]] + cycle[:0:-1] # 逆順
+                if cycle not in polygons:
+                    polygons.append(cycle)
+            return
+        for neighbor in adj[node]:
+            if neighbor not in path:
+                find_cycles(neighbor, start, path + [neighbor])
+
+    for i in range(len(v)):
+        find_cycles(i, i, [i])
+        
+    return v, polygons
+
+
+def generate_shape(shape_type="truncated_icosahedron", target_lat=None, target_lon=None, num_gores=12):
+    """
+    指定された形状の頂点と面を生成します。
+    """
+    if shape_type == "truncated_icosahedron":
+        vertices, faces = generate_truncated_icosahedron_raw()
+    elif shape_type == "tetrahedron":
+        vertices, faces = generate_tetrahedron()
+    elif shape_type == "cube":
+        vertices, faces = generate_cube()
+    elif shape_type == "octahedron":
+        vertices, faces = generate_octahedron()
+    elif shape_type == "dodecahedron":
+        vertices, faces = generate_dodecahedron()
+    elif shape_type == "icosahedron":
+        vertices, faces = icosahedron()
+        vertices = vertices.tolist()
+    elif shape_type == "parallelepiped":
+        vertices, faces = generate_parallelepiped(2.0, 3.0, 4.0)
+    elif shape_type == "gores":
+        vertices, faces = generate_gores(num_gores=num_gores, lat_divs=18)
+    else:
+        raise ValueError(f"Unknown shape type: {shape_type}")
+
+    # 南極回転と正規化
+    align_type = 'face'
+    if shape_type in ['tetrahedron', 'octahedron', 'icosahedron']:
+        align_type = 'vertex'
+        
+    rotated_vertices, faces = rotate_to_south_pole(vertices, faces, target_lat=target_lat, target_lon=target_lon, align_type=align_type, shape=shape_type)
+    normalized_vertices = [(np.array(v) / np.linalg.norm(np.array(v))).tolist() for v in rotated_vertices]
+    
+    return normalized_vertices, faces
+
+def generate_parallelepiped(a, b, c):
+    """
+    直方体を生成する
+    """
+    v = []
+    for x in [-a/2, a/2]:
+        for y in [-b/2, b/2]:
+            for z in [-c/2, c/2]:
+                v.append([float(x), float(y), float(z)])
+    # 頂点インデックスの定義
+    # 0:(-,-,-), 1:(-,-,+), 2:(-,+,,-), 3:(-,+,+), 4:(+,-,-), 5:(+,-,+), 6:(+,+,-), 7:(+,+,+)
+    f = [
+        [0, 1, 3, 2], # x = -a/2
+        [4, 5, 7, 6], # x = a/2
+        [0, 1, 5, 4], # y = -b/2
+        [2, 3, 7, 6], # y = b/2
+        [0, 2, 6, 4], # z = -c/2
+        [1, 3, 7, 5]  # z = c/2
+    ]
+    return v, f
+
+def generate_gores(num_gores=12, lat_divs=18):
+    """
+    地球儀の「舟型」（gores / 舟型多円錐図法風）をシミュレートする形状を生成します。
+    """
+    vertices = []
+    faces = []
+    
+    lons = np.linspace(-180, 180, num_gores + 1)
+    lats = np.linspace(-90, 90, lat_divs + 1)
+    
+    for i in range(num_gores):
+        lon_left = lons[i]
+        lon_right = lons[i+1]
+        
+        # 舟型の輪郭（左側を下から上へ、右側を上から下へ）
+        left_indices = []
+        for j in range(lat_divs + 1):
+            lat = lats[j]
+            # 極では左右の経度の中間を使用
+            phi = np.radians((lon_left + lon_right) / 2) if j == 0 or j == lat_divs else np.radians(lon_left)
+            theta = np.radians(90 - lat)
+            x, y, z = np.sin(theta) * np.cos(phi), np.sin(theta) * np.sin(phi), np.cos(theta)
+            left_indices.append(len(vertices))
+            vertices.append([x, y, z])
+            
+        right_indices = []
+        for j in range(lat_divs - 1, 0, -1):
+            lat = lats[j]
+            phi = np.radians(lon_right)
+            theta = np.radians(90 - lat)
+            x, y, z = np.sin(theta) * np.cos(phi), np.sin(theta) * np.sin(phi), np.cos(theta)
+            right_indices.append(len(vertices))
+            vertices.append([x, y, z])
+            
+        faces.append(left_indices + right_indices)
+                    
+    return vertices, faces
+
+def generate_truncated_icosahedron_raw():
+    # 既存の generate_truncated_icosahedron の中身 (回転前まで)
+    vertices, faces = icosahedron()
+    new_vertices = []
+    for face_indices in faces:
+        for i in range(3):
+            v1 = vertices[face_indices[i]]
+            v2 = vertices[face_indices[(i + 1) % 3]]
+            new_vertices.extend([(v1 + 2 * v2) / 3, (2 * v1 + v2) / 3])
+            new_vertices = np.unique(new_vertices, axis=0).tolist()
+    dist_matrix = distance_matrix(new_vertices, new_vertices)
+    p_pent = find_polygons(vertices, new_vertices, dist_matrix, 5)
+    p_hex = find_polygons([np.mean([vertices[v] for v in face], axis=0) for face in faces], new_vertices, dist_matrix, 6)
+    return new_vertices, p_pent + p_hex
+
+def generate_truncated_icosahedron():
+    # 互換性のためのラッパー
+    return generate_shape("truncated_icosahedron")

@@ -1,0 +1,416 @@
+let currentInputType = 'globe';
+let presetMetaMap = {};
+let currentJobId = null;
+let currentDownloadUrls = {};
+
+document.addEventListener('DOMContentLoaded', () => {
+    fetchPresets();
+    
+    document.getElementById('run-btn').addEventListener('click', runProjection);
+    document.getElementById('mag-limit').addEventListener('input', (e) => {
+        document.getElementById('mag-value').innerText = `${e.target.value}`;
+        debouncedUpdatePreview();
+    });
+    document.getElementById('add-grid').addEventListener('change', (e) => {
+        document.getElementById('grid-intervals').classList.toggle('hidden', !e.target.checked);
+        updatePreview();
+    });
+    document.getElementById('decorate-sheet').addEventListener('change', (e) => {
+        const grp = document.getElementById('sheet-title-group');
+        if (grp) grp.classList.toggle('hidden', !e.target.checked);
+    });
+    document.getElementById('preset-select').addEventListener('change', (e) => {
+        applyPresetDefaults(e.target.value);
+        updatePreview();
+    });
+
+    ['lat-interval', 'lon-interval'].forEach(id => {
+        document.getElementById(id).addEventListener('input', debouncedUpdatePreview);
+    });
+    
+    // Preview triggers
+    ['show-names', 'show-constellation-names', 'only-preset', 'offset-lon', 'offset-lat', 'lat-interval', 'lon-interval', 'shape-select', 'method-select'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) {
+            el.addEventListener('change', updatePreview);
+            el.addEventListener('input', debouncedUpdatePreview);
+        }
+    });
+
+    document.getElementById('offset-lon').addEventListener('input', (e) => {
+        document.getElementById('lon-offset-val').innerText = e.target.value;
+        debouncedUpdatePreview();
+    });
+    document.getElementById('offset-lat').addEventListener('input', (e) => {
+        document.getElementById('lat-offset-val').innerText = e.target.value;
+        debouncedUpdatePreview();
+    });
+    
+    // ファイルがロードされたらプレビューを更新
+    document.getElementById('image-upload').addEventListener('change', () => {
+        updatePreview();
+    });
+
+    // Initial preview
+    updatePreview();
+});
+
+let previewTimeout = null;
+function debouncedUpdatePreview() {
+    if (previewTimeout) clearTimeout(previewTimeout);
+    previewTimeout = setTimeout(updatePreview, 300);
+}
+
+async function updatePreview() {
+    const previewImg = document.getElementById('base-map-preview');
+    const loading = document.getElementById('base-map-loading');
+    
+    try {
+        loading.classList.remove('hidden');
+        const formData = new FormData();
+        
+        const getVal = (id) => document.getElementById(id).value;
+        const getCheck = (id) => document.getElementById(id).checked;
+
+        formData.append('shape', getVal('shape-select'));
+        formData.append('input_type', currentInputType);
+        formData.append('preset', getVal('preset-select'));
+        formData.append('only_preset', getCheck('only-preset'));
+        formData.append('mag_limit', getVal('mag-limit'));
+        formData.append('show_names', getCheck('show-names'));
+        formData.append('show_constellation_names', getCheck('show-constellation-names'));
+        formData.append('add_grid', getCheck('add-grid'));
+        formData.append('lat_interval', getVal('lat-interval'));
+        formData.append('lon_interval', getVal('lon-interval'));
+        formData.append('offset_lon', getVal('offset-lon'));
+        formData.append('offset_lat', getVal('offset-lat'));
+
+        const fileInput = document.getElementById('image-upload');
+        if (currentInputType === 'globe' && fileInput && fileInput.files.length > 0) {
+            formData.append('file', fileInput.files[0]);
+        }
+
+        const response = await fetch('/api/preview', {
+            method: 'POST',
+            body: formData
+        });
+        const data = await response.json();
+        if (data.status === 'success') {
+            previewImg.src = data.preview_url + "?t=" + new Date().getTime();
+        }
+    } catch (err) {
+        console.error("Preview failed:", err);
+    } finally {
+        loading.classList.add('hidden');
+    }
+}
+
+async function fetchPresets() {
+    try {
+        const response = await fetch('/api/presets');
+        const presets = await response.json();
+        presetMetaMap = presets || {};
+        const select = document.getElementById('preset-select');
+        
+        for (const [key, meta] of Object.entries(presetMetaMap)) {
+            const option = document.createElement('option');
+            option.value = key;
+            option.textContent = (typeof meta === 'string') ? meta : meta.label;
+            select.appendChild(option);
+        }
+    } catch (err) {
+        console.error("Failed to fetch presets:", err);
+    }
+}
+
+function applyPresetDefaults(presetKey) {
+    const descEl = document.getElementById('preset-desc');
+    const meta = presetMetaMap[presetKey];
+    if (!meta || typeof meta !== 'object') {
+        if (descEl) {
+            descEl.textContent = '';
+            descEl.classList.add('hidden');
+        }
+        return;
+    }
+
+    if (descEl) {
+        if (meta.description) {
+            descEl.textContent = meta.description;
+            descEl.classList.remove('hidden');
+        } else {
+            descEl.classList.add('hidden');
+        }
+    }
+
+    if (typeof meta.center_lon === 'number') {
+        document.getElementById('offset-lon').value = meta.center_lon;
+        document.getElementById('lon-offset-val').innerText = meta.center_lon;
+    }
+    if (typeof meta.center_lat === 'number') {
+        document.getElementById('offset-lat').value = meta.center_lat;
+        document.getElementById('lat-offset-val').innerText = meta.center_lat;
+    }
+    if (typeof meta.mag_limit === 'number') {
+        document.getElementById('mag-limit').value = meta.mag_limit;
+        document.getElementById('mag-value').innerText = `${meta.mag_limit}`;
+    }
+}
+
+function setInputType(type) {
+    currentInputType = type;
+    document.getElementById('type-globe').classList.toggle('active', type === 'globe');
+    document.getElementById('type-stars').classList.toggle('active', type === 'stars');
+    
+    document.getElementById('globe-options').classList.toggle('hidden', type !== 'globe');
+    document.getElementById('stars-options').classList.toggle('hidden', type !== 'stars');
+    
+    // スライダーをリセット
+    const lonSlider = document.getElementById('offset-lon');
+    const latSlider = document.getElementById('offset-lat');
+    lonSlider.value = 0;
+    latSlider.value = 0;
+    document.getElementById('lon-offset-val').innerText = '0';
+    document.getElementById('lat-offset-val').innerText = '0';
+
+    // プレビューを即時更新
+    updatePreview();
+}
+
+function onShapeChange() {
+    const shape = document.getElementById('shape-select').value;
+    const methodSelect = document.getElementById('method-select');
+    
+    if (shape === 'gores') {
+        methodSelect.value = 'bfs';
+        methodSelect.disabled = true;
+    } else {
+        methodSelect.disabled = false;
+    }
+}
+
+function updateProgressUI(percent, message) {
+    const pct = Math.max(0, Math.min(100, Math.round(percent || 0)));
+    const loadingText = document.getElementById('loading-text');
+    const barFill = document.getElementById('progress-bar-fill');
+    const pctText = document.getElementById('progress-percent');
+    if (loadingText && message) loadingText.textContent = message;
+    if (barFill) barFill.style.width = `${pct}%`;
+    if (pctText) pctText.textContent = `${pct}%`;
+}
+
+async function pollJobStatus(jobId) {
+    const startTime = Date.now();
+    let consecutiveErrors = 0;
+
+    while (true) {
+        await new Promise(resolve => setTimeout(resolve, 250));
+        const elapsed = Math.floor((Date.now() - startTime) / 1000);
+
+        try {
+            const res = await fetch(`/api/jobs/${jobId}?t=${Date.now()}`, { cache: 'no-store' });
+            if (!res.ok) {
+                throw new Error(`Status check failed (${res.status})`);
+            }
+            const job = await res.json();
+            consecutiveErrors = 0;
+
+            const pct = typeof job.progress === 'number' ? job.progress : 0;
+            const stageMsg = job.message || '展開図を生成中...';
+
+            if (job.status === 'success') {
+                updateProgressUI(100, '画像を読み込み中...');
+                return job;
+            }
+            if (job.status === 'error') {
+                throw new Error(job.message || "サーバー側でエラーが発生しました");
+            }
+            updateProgressUI(pct, elapsed >= 2 ? `${stageMsg} (${elapsed}秒)` : stageMsg);
+        } catch (err) {
+            // 明確なサーバーエラー以外は一時的な通信揺らぎとして数回リトライ
+            if (err.message && !err.message.includes('Load failed') && !err.message.includes('Failed to fetch') && !err.message.includes('Status check failed')) {
+                throw err;
+            }
+            consecutiveErrors++;
+            if (consecutiveErrors >= 5) {
+                throw err;
+            }
+        }
+    }
+}
+
+async function runProjection() {
+    const runBtn = document.getElementById('run-btn');
+    const loading = document.getElementById('loading-overlay');
+    const emptyState = document.getElementById('empty-state');
+    const resultImg = document.getElementById('result-image');
+    const actionsBar = document.getElementById('actions-bar');
+
+    console.log("Starting runProjection...");
+    const originalBtnText = runBtn.textContent;
+    const previewCard = document.querySelector('#panel-decode .preview-card');
+    try {
+        currentJobId = null;
+        currentDownloadUrls = {};
+        runBtn.disabled = true;
+        runBtn.textContent = '⏳ 生成中...';
+        updateProgressUI(0, '展開図を生成中...');
+        loading.classList.remove('hidden');
+        emptyState.classList.add('hidden');
+        resultImg.classList.add('hidden');
+        actionsBar.classList.add('hidden');
+
+        // スマホなど狭い画面ではプログレス・出力結果エリアへ自動スクロール
+        if (previewCard && window.innerWidth <= 900) {
+            previewCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+
+        const formData = new FormData();
+        
+        // Helper function to safely get element value
+        const getVal = (id) => {
+            const el = document.getElementById(id);
+            if (!el) throw new Error(`Element not found: ${id}`);
+            return el.value;
+        };
+        const getCheck = (id) => {
+            const el = document.getElementById(id);
+            if (!el) throw new Error(`Element not found: ${id}`);
+            return el.checked;
+        };
+
+        console.log("Gathering basic parameters...");
+        formData.append('shape', getVal('shape-select'));
+        formData.append('method', getVal('method-select'));
+        formData.append('scale', getVal('scale-input'));
+        formData.append('speedup', getVal('speedup-input'));
+        formData.append('input_type', currentInputType);
+        
+        if (currentInputType === 'globe') {
+            console.log("Mode: Globe");
+            const fileInput = document.getElementById('image-upload');
+            if (fileInput && fileInput.files.length > 0) {
+                formData.append('file', fileInput.files[0]);
+            }
+        } else {
+            console.log("Mode: Planetarium");
+            formData.append('preset', getVal('preset-select'));
+            formData.append('only_preset', getCheck('only-preset'));
+            formData.append('mag_limit', getVal('mag-limit'));
+            formData.append('show_names', getCheck('show-names'));
+            formData.append('show_constellation_names', getCheck('show-constellation-names'));
+            formData.append('quality', getVal('quality-select'));
+        }
+        
+        formData.append('offset_lon', getVal('offset-lon'));
+        formData.append('offset_lat', getVal('offset-lat'));
+        formData.append('flip_vertical', getCheck('flip-vertical'));
+        formData.append('decorate_sheet', getCheck('decorate-sheet'));
+        formData.append('sheet_title', getVal('sheet-title'));
+        
+        console.log("Gathering grid parameters...");
+        formData.append('add_grid', getCheck('add-grid'));
+        formData.append('lat_interval', getVal('lat-interval'));
+        formData.append('lon_interval', getVal('lon-interval'));
+
+        console.log("Sending request to /api/project...");
+        const response = await fetch('/api/project', {
+            method: 'POST',
+            body: formData
+        });
+        
+        if (!response.ok) {
+            const errorText = await response.text();
+            throw new Error(`Server returned ${response.status}: ${errorText}`);
+        }
+
+        let data = await response.json();
+        console.log("Response received:", data);
+
+        if (data.status === 'accepted' && data.job_id) {
+            data = await pollJobStatus(data.job_id);
+        }
+        
+        if (data.status === 'success') {
+            currentJobId = data.job_id || null;
+            currentDownloadUrls = {
+                jpg: data.jpg_url || (currentJobId ? `/api/jobs/${currentJobId}/download?format=jpg` : null),
+                pdf: data.pdf_url || (currentJobId ? `/api/jobs/${currentJobId}/download?format=pdf` : null),
+            };
+            const imageUrl = data.image_url + "?t=" + new Date().getTime();
+            await new Promise((resolve, reject) => {
+                resultImg.onload = () => resolve();
+                resultImg.onerror = () => reject(new Error("出力画像の読み込みに失敗しました"));
+                resultImg.src = imageUrl;
+            });
+            resultImg.classList.remove('hidden');
+            actionsBar.classList.remove('hidden');
+        } else {
+            throw new Error(data.message || "Unknown server error");
+        }
+    } catch (err) {
+        console.error("Error in runProjection:", err);
+        alert("エラーが発生しました:\n" + err.message);
+        emptyState.classList.remove('hidden');
+    } finally {
+        runBtn.disabled = false;
+        runBtn.textContent = originalBtnText;
+        loading.classList.add('hidden');
+    }
+}
+
+async function downloadImage(format) {
+    const downloadUrl =
+        currentDownloadUrls[format] ||
+        (currentJobId ? `/api/jobs/${currentJobId}/download?format=${format}` : null);
+    if (!downloadUrl) {
+        alert("保存対象の出力が見つかりません。先に展開図を作成してください。");
+        return;
+    }
+
+    const btn = document.getElementById(`btn-download-${format}`);
+    const originalText = btn ? btn.textContent : '';
+    try {
+        if (btn) {
+            btn.disabled = true;
+            btn.textContent = format === 'pdf' ? '⏳ PDF生成中...' : '⏳ JPG生成中...';
+        }
+
+        const response = await fetch(downloadUrl, { cache: 'no-store' });
+        if (!response.ok) {
+            let errMsg = `ダウンロードに失敗しました (${response.status})`;
+            try {
+                const errJson = await response.json();
+                if (errJson && errJson.message) errMsg = errJson.message;
+            } catch (_) {
+                // JSONでないエラー応答は既定メッセージを使用
+            }
+            throw new Error(errMsg);
+        }
+
+        let filename = `historica_unfold.${format}`;
+        const disposition = response.headers.get('Content-Disposition') || '';
+        const match = disposition.match(/filename="?([^";]+)"?/i);
+        if (match && match[1]) {
+            filename = match[1];
+        }
+
+        const blob = await response.blob();
+        const blobUrl = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = blobUrl;
+        link.download = filename;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
+    } catch (err) {
+        console.error(`Download (${format}) failed:`, err);
+        alert(`${format.toUpperCase()}の保存中にエラーが発生しました:\n${err.message}`);
+    } finally {
+        if (btn) {
+            btn.disabled = false;
+            btn.textContent = originalText;
+        }
+    }
+}

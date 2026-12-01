@@ -50,7 +50,7 @@ def set_face_indices(globe_shape_data, face_index, indices):
     """
     if not isinstance(indices, list):
         raise TypeError("indices は list 型である必要があります。")
-    globe_shape_data['projection_data'][face_index]['indices'] = indices
+    globe_shape_data.projection_data[face_index]['indices'] = indices
 
 
 def set_face_transformation_matrix(globe_shape_data, face_index, transformation_matrix):
@@ -67,7 +67,7 @@ def set_face_transformation_matrix(globe_shape_data, face_index, transformation_
     """
     if not isinstance(transformation_matrix, np.ndarray):
         raise TypeError("transformation_matrix は numpy.ndarray 型である必要があります。")
-    globe_shape_data['projection_data'][face_index]['transformation_matrix'] = transformation_matrix
+    globe_shape_data.projection_data[face_index]['transformation_matrix'] = transformation_matrix
 
 
 def set_face_translation_vector(globe_shape_data, face_index, translation_vector):
@@ -84,5 +84,4 @@ def set_face_translation_vector(globe_shape_data, face_index, translation_vector
     """
     if not isinstance(translation_vector, np.ndarray):
         raise TypeError("translation_vector は numpy.ndarray 型である必要があります。")
-    globe_shape_data['projection_data'][face_index]['translation_vector'] = translation_vector
-
+    globe_shape_data.projection_data[face_index]['translation_vector'] = translation_vector

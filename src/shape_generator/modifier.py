@@ -2,95 +2,107 @@
 
 '''
 import numpy as np
-import pandas as pd
 
-from plane_arranger import compute_transformation_matrices, calculate_coordinates
+# Unused imports removed
 # from utils.geometry import cartesian_to_polar
-from utils.geometry import polar_to_cartesian
 
 
-def rotate_to_south_pole(vertices, polygons):
+def rotate_sphere_to_pole(vertices, target_lat, target_lon, pole_type='south'):
     """
-    面のインデックス0番の中心座標を疑似球体の南極に回転移動する。
-
-    Args:
-        vertices: 頂点座標のリスト。
-        polygons: 面のインデックスリストのリスト。
-
-    Returns:
-        rotated_face_data: 回転後の面のデータを含む辞書。
+    指定された緯度経度 (target_lat, target_lon) が南極 (または北極) に来るように
+    全頂点を回転させます。
     """
-    # 切頂二十面体の面のインデックス0番の座標を取得
-    indices_0 = polygons[0]
-    # print(f'{indices_0=}')
-    # 対応する頂点の座標のリストを取得
-    coordinates_0 = [{'index': index, 'x': vertices[index][0], 'y': vertices[index][1], 'z': vertices[index][2]} for index in indices_0]
-    coordinates_0_df = pd.DataFrame(coordinates_0)
-    # print(coordinates_0_df)
-
-    # 面0の中心座標を取得
-    center_0 = [coordinates_0_df['x'].mean(), coordinates_0_df['y'].mean(), coordinates_0_df['z'].mean()]
-    print(f'{center_0=}')
+    # ターゲット座標をラジアンに変換
+    phi = np.radians(target_lon)
+    theta = np.radians(90.0 - target_lat)
     
-    # 疑似球体の半径を計算
-    r = np.linalg.norm(center_0)
-
-    # 南極の座標 (0, 0, -r) を定義 (r は疑似球体の半径)
-    south_pole = np.array([0.0, 0.0, -r])  # 計算した半径を使用
-
-    # 面の中心と頂点0までの距離xを求める。
-    vertex_0 = vertices[0]
-
-    # 頂点0の座標を(-x, 0, -r)に指定して、座標を決定する。
-    # vertex_0_sp = [x, 0 -r]
-    # 正面が縫合面だとどうかと思う。
-    # development_dataのフォーマットの形で、データを格納する。(ただし、z座標は落とす。)
-    development_data = {}
-    for face_index, polygon in enumerate(polygons):
-        development_data[face_index] = {
-                'coordinates': [
-                    [index, 0.0, 0.0] for index in polygon
-                ],
-                'center': [0.0, 0.0]
-            }
+    # ターゲット地点の3Dベクトル (単位球上)
+    # x = sin(theta)cos(phi), y = sin(theta)sin(phi), z = cos(theta)
+    target_vec = np.array([
+        np.sin(theta) * np.cos(phi),
+        np.sin(theta) * np.sin(phi),
+        np.cos(theta)
+    ])
     
-    # 頂点0の座標を改めて指定。
-    # print(f'{vertex_0=}')
-    # print(f'{center_0=}')
-    # print(f'{development_data=}')
-    # vertex_0_sp = [-x, 0 -r]
-    face_data = development_data[0]
-    # 一旦、極座標にして180°回転
-    s = np.linalg.norm(np.array(vertex_0) - np.array(center_0))
-    # (s_r, _) = cartesian_to_polar(s, 0)
-    (x_np, y_np) = polar_to_cartesian(s, theta=np.deg2rad(0))
-    face_data['coordinates'][0][1] = x_np
-    face_data['coordinates'][0][2] = y_np
-    # vertex_0_sp = [x_np, y_np, -r]
+    # 目的地 (南極なら [0, 0, -1], 北極なら [0, 0, 1])
+    dest_vec = np.array([0.0, 0.0, -1.0]) if pole_type == 'south' else np.array([0.0, 0.0, 1.0])
+    
+    # target_vec を dest_vec に重ねる回転行列を求める (ロドリゲスの回転公式)
+    v = np.cross(target_vec, dest_vec)
+    s = np.linalg.norm(v)
+    c = np.dot(target_vec, dest_vec)
+    
+    if s < 1e-10:
+        # すでに重なっているか、真逆
+        if c > 0:
+            rot_matrix = np.eye(3)
+        else:
+            # 180度回転 (X軸周り)
+            rot_matrix = np.array([[1,0,0],[0,-1,0],[0,0,-1]])
+    else:
+        vx = np.array([
+            [0, -v[2], v[1]],
+            [v[2], 0, -v[0]],
+            [-v[1], v[0], 0]
+        ])
+        rot_matrix = np.eye(3) + vx + (vx @ vx) * ((1 - c) / (s**2))
         
-    # ほかの頂点の座標を計算する。
-    face_data = calculate_coordinates(face_data, rotation_angle=2*np.pi/5)
+    # rot_matrix maps target_vec to dest_vec.
+    rotated_vertices = [np.dot(rot_matrix, v).tolist() for v in vertices]
+    return rotated_vertices
+
+def get_rotation_matrix_to_pole(target_lat, target_lon, pole_type='south'):
+    phi = np.radians(target_lon)
+    theta = np.radians(90.0 - target_lat)
+    target_vec = np.array([
+        np.sin(theta) * np.cos(phi),
+        np.sin(theta) * np.sin(phi),
+        np.cos(theta)
+    ])
+    dest_vec = np.array([0.0, 0.0, -1.0]) if pole_type == 'south' else np.array([0.0, 0.0, 1.0])
+    v = np.cross(target_vec, dest_vec)
+    s = np.linalg.norm(v)
+    c = np.dot(target_vec, dest_vec)
+    if s < 1e-10:
+        if c > 0: return np.eye(3)
+        else: return np.array([[1,0,0],[0,-1,0],[0,0,-1]])
+    vx = np.array([
+        [0, -v[2], v[1]],
+        [v[2], 0, -v[0]],
+        [-v[1], v[0], 0]
+    ])
+    rot_matrix = np.eye(3) + vx + (vx @ vx) * ((1 - c) / (s**2))
+    return rot_matrix
+
+def rotate_to_south_pole(vertices, polygons, target_lat=None, target_lon=None, align_type='face', shape=None):
+    """
+    多面体の初期方位を正規化します。
+    Group A (vertex align): 頂点インデックス0を南極(0,0,-1)へ。
+    Group B / Truncated (face align): 面0の中心を南極(0,0,-1)へ。
+    """
+    if target_lat is not None and target_lon is not None:
+        print(f"--- Rotating sphere to bring ({target_lat}, {target_lon}) to South Pole ---")
+        return rotate_sphere_to_pole(vertices, target_lat, target_lon), polygons
+
+    if len(polygons) == 0 or shape == 'gores':
+        return vertices, polygons
+
+    # 正規化のためのターゲット点選定
+    face0 = polygons[0]
+    if align_type == 'vertex':
+        # Group A: 最初の頂点を南極へ
+        target_pt = np.array(vertices[face0[0]])
+    else:
+        # Group B / Truncated: 面0の中心を南極へ
+        pts = np.array([vertices[i] for i in face0])
+        target_pt = np.mean(pts, axis=0)
     
-    # face_data['coordinates']の各頂点にz座標=-r追加する。
-    coordinates_np = pd.DataFrame(face_data['coordinates'], columns=['index','x','y'])
+    target_pt = target_pt / (np.linalg.norm(target_pt) + 1e-12)
     
-    coordinates_np['z'] = -r
-
-    # リスト化してから、データに差し戻す
-    coordinates_np_list = coordinates_np.values.tolist()
-    development_data[0] = {
-        'coordinates': coordinates_np_list,
-        'center': south_pole
-    }
-    # print(f'{development_data=}')
-    # ↓これを使って回転行列と平行移動ベクトルを求める。
-    rotation_matrix_to_south_pole, translate_vector_to_south_pole = compute_transformation_matrices(vertices, polygons, development_data) # type: ignore
-
-    # 行列方程式を解いて回転行列を計算
-    # rotation_matrix_to_south_pole = solve_rotation_matrix_equation(center_0, south_pole)
-
-    # vertices を回転
-    rotated_vertices = [np.dot(v, rotation_matrix_to_south_pole[0]) + translate_vector_to_south_pole[0] for v in vertices] # type: ignore
-
-    return rotated_vertices, polygons  # rotated_vertices, polygons を返す
-
+    # ターゲット地点の緯度経度を計算
+    # z = sin(lat) -> lat = asin(z)
+    lat = np.degrees(np.arcsin(np.clip(target_pt[2], -1.0, 1.0)))
+    lon = np.degrees(np.arctan2(target_pt[1], target_pt[0]))
+    
+    print(f"--- Normalizing {shape} orientation: {align_type} at ({lat:.2f}, {lon:.2f}) -> South Pole ---")
+    return rotate_sphere_to_pole(vertices, lat, lon, pole_type='south'), polygons

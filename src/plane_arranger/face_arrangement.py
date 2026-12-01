@@ -1,673 +1,395 @@
-import csv
 import random
+
 import numpy as np
 
-import utils.data_loader as data_loader
-import utils.print_utils as print_utils
-from plane_arranger.coordinate_calculation import calculate_coordinates
-from utils import data
 
-
-def calculate_y_limits(distance_side5, distance_side6):
+def calculate_y_limits_generalized(face_radius, count_y=5):
     """
-    y_min と y_max を計算する関数。
-
-    Args:
-        distance_side5 (float): 正五角形の辺の長さ。
-        distance_side6 (float): 正六角形の辺の長さ。
-
-    Returns:
-        tuple: (y_min, y_max)
+    多面体の半径に基づいて、動的に Y 制限を計算します。
     """
-    y_min = distance_side5 + distance_side6 * 0.8
-    y_max = distance_side5 * 2 + distance_side6 * 5.4
+    y_min = -face_radius * count_y
+    y_max = face_radius * count_y
     return y_min, y_max
 
-
-def find_connected_face(face_data, target_face_index, vertex_index1, vertex_index2):
+def arrange_faces_generalized(graph, method='random_walk', max_iterations=2000, y_limits=None, papercraft=False, inner_radii=None):
     """
-    指定された2つの頂点を共有する面を探索する関数
-
-    Args:
-        face_data: 面データ (rotated_face_data)
-        target_face_index: 基準となる面のインデックス (面18)
-        vertex_index1: 共有する頂点のインデックス1 (3番目の頂点)
-        vertex_index2: 共有する頂点のインデックス2 (4番目の頂点)
-
-    Returns:
-        共有する面が見つかった場合、その面のインデックス。
-        見つからなかった場合、-1。
+    手順0〜6に従い、確定的なフローで展開図を構築します。
     """
-    # 基準となる面の頂点インデックスを集合に変換
-    target_face_vertices_set = set(int(coord[0]) for coord in face_data[target_face_index]['coordinates'])
-    # print(f"target_face_vertices_set: {target_face_vertices_set}")  # デバッグメッセージを追加
-    
-    # rotated_face_data をループで処理
-    for i in range(len(face_data)):  # 逆順でループ
-        if i != target_face_index:  # 基準となる面自身は除外
-            # 各面の頂点インデックスを集合に変換
-            face_vertices_set = set(int(coord[0]) for coord in face_data[i]['coordinates'])
-            # print(f"face_vertices_set: {face_vertices_set}")  # デバッグメッセージを追加
-
-            # 2つの頂点を共有しているか判定 (積集合が2つの頂点を含む)
-            if {vertex_index1, vertex_index2}.issubset(target_face_vertices_set & face_vertices_set):
-                print(f"面 {i} は {int(vertex_index1)=} と {int(vertex_index2)=} を共有しています")  # デバッグメッセージを追加
-                return (i, target_face_vertices_set & face_vertices_set)
-
-    # 共有する面が見つからなかった場合、-1を返す
-    print("共有する面が見つかりませんでした")  # デバッグメッセージを追加
-    return (-1, None)
-
-
-def calculate_center(development_data, base_face, shared_vertices, distance_side):
-    """
-    ２つの面が共有する辺の中点から、対象面の中心座標を計算する関数
-
-    Args:
-        development_data: 展開図のデータ (辞書型)
-        base_face: 基準となる面のインデックス (面24)
-        shared_vertices: 共有する辺の両端の頂点のインデックス (NumPyセット)
-        distance_side: 多角形の辺の長さ（正五角形 or 正六角形）
-
-    Returns:
-        center: 面10の中心座標 (NumPy配列)
-    """
-
-    # 基準面の中心座標
-    base_center = development_data[base_face]['center']
-
-    # 基準面の頂点データを NumPy 配列に変換
-    coordinates = np.array(development_data[base_face]['coordinates'])
-
-    # 基準面の頂点インデックスから、共有辺の両端（side1とside2）のインデックスを取得
-    # print(f'{development_data[base_face]['coordinates']=}')
-    shared_vertices = list(shared_vertices)  # set をリストに変換
-	
-    side1_index = np.where(coordinates[:, 0] == shared_vertices[0])[0][0]
-    side2_index = np.where(coordinates[:, 0] == shared_vertices[1])[0][0]
-
-    # 基準面の頂点インデックスから、共有辺の両端（side1とside2）の座標を取得
-    side1_coord = np.array(development_data[base_face]['coordinates'][side1_index][1:])
-    side2_coord = np.array(development_data[base_face]['coordinates'][side2_index][1:])
-
-    # 共有する辺の中点を計算
-    shared_edge_midpoint = (side1_coord + side2_coord) / 2
-
-    # 共有する辺の中点から面10の中心への方向ベクトルを計算
-    direction_vector = shared_edge_midpoint - base_center
-
-    # 方向ベクトルを正規化
-    direction_vector = direction_vector / np.linalg.norm(direction_vector)
-
-    # 共有する辺の中点から、方向ベクトルの方向に distance_side5 だけ移動した点が面10の中心座標
-    center = shared_edge_midpoint + direction_vector * distance_side
-    
-    return center
-
-
-def reorder_circular(arr, start_vertex, end_vertex):
-    """
-    指定された始点と終点を基準に配列を並び替える関数。
-
-    Args:
-        arr: 並び替える配列 (リストまたはNumPy配列)
-        start_vertex: 始点となる値
-        end_vertex: 終点となる値
-
-    Returns:
-        並び替えられた配列 (リスト)
-    """
-    # 配列をNumPy配列に変換
-    arr = np.array(arr)
-    # print(f"Before rotation: {arr.tolist()}")  # デバッグ用の出力
-    # 始点のインデックスを取得
-    start_index = np.where(arr == start_vertex)[0][0]
-
-    # 配列をローテーションして始点を先頭に移動
-    arr = np.roll(arr, -start_index, axis=0)
-
-    # 終点のインデックスを取得（ローテーション後）
-    end_index = np.where(arr == end_vertex)[0][0]
-
-    # デバッグ用の出力
-    # print(f"After rotation: {arr.tolist()}")
-    # print(f"end_index: {end_index}, len(arr) - 1: {len(arr) - 1}")
-
-    # 終点を最後に移動する処理
-    if end_index < len(arr) - 1:  # end_vertex が最後にない場合のみ実行
-        arr = np.concatenate([arr[:1], arr[1:][::-1]], axis=0)  # 先頭を固定し、それ以外を逆順にする
-
-    return arr.tolist()
-
-
-def reorder_hexagon_coordinates(face_data):
-    """
-    正六角形の coordinates を並び替え、中心と頂点を結んだ線分と x 軸のなす角が
-    330°（または近い角度）の頂点を配列の最初に移動する。
-
-    Args:
-        face_data (dict): 面データ（'center' と 'coordinates' を含む辞書）
-
-    Returns:
-        list: 並び替えられた coordinates
-    """
-    center = np.array(face_data['center'])
-    coordinates = np.array(face_data['coordinates'])
-
-    # 中心と各頂点を結んだ線分が x 軸となす角度を計算
-    angles = []
-    for coord in coordinates:
-        vertex = np.array(coord[1:])  # x, y 座標
-        angle_rad = np.atan2(vertex[1] - center[1], vertex[0] - center[0])  # ラジアン
-        angle_deg = np.degrees(angle_rad)  # 度に変換
-        angle_deg = angle_deg if angle_deg >= 0 else angle_deg + 360  # 0～360°に変換
-        angles.append(angle_deg)
-
-    # 角度が 330° に最も近い頂点を探す
-    target_index = np.argmin([abs(angle - 300) for angle in angles])
-
-    # 配列をローテーションして、ターゲットの頂点を最初に移動
-    reordered_coordinates = np.roll(coordinates, -target_index, axis=0)
-
-    return reordered_coordinates.tolist()
-
-
-def process_connected_face(development_data, rotated_face_data, base_face, search_direction, distance_side5, distance_side6, all_hexagon_done, visited_faces, y_min=-10, y_max=10):
-    """
-    指定された基準面から接続する面を探索し、対象面の中心座標や頂点座標を計算・更新する関数。
-
-    Args:
-        development_data: 展開図のデータ (辞書型)
-        rotated_face_data: 回転させた面のデータ (辞書型)
-        base_face: 基準となる面のインデックス
-        search_direction: 探索方向 (0: 右斜め下, 1:右斜め上, 2:上向き, 3:左斜め上, 4:左斜め下, 5:下向き)
-        distance_side5: 正五角形の辺の長さ
-        distance_side6: 正六角形の辺の長さ
-        all_hexagon_done: 正六角形の処理が完了しているかどうかのフラグ
-        visited_faces: 処理済みの面のインデックスを記録するセット
-        y_min: y座標の最小値 (デフォルトは -10)
-        y_max: y座標の最大値 (デフォルトは 10)
-
-    Returns:
-        tuple: (target_face, development_data, reason)
-            - target_face: 処理された対象面のインデックス。処理が行われなかった場合は -1。
-            - development_data: 更新された展開図のデータ。
-            - reason: スキップされた場合の理由（スキップされなかった場合は None）。
-    """
-    print("----------process_connected_face 関数を実行します----------")  # デバッグメッセージを追加
-    reason = None  # スキップ理由を初期化
-
-    # 基準面の頂点数を取得
-    # print(f"基準面 {base_face} の頂点数を取得します")  # デバッグメッセージを追加
-    # print('development_data.keys(): ',development_data.keys())  # デバッグメッセージを追加
-    # print(f'{development_data[base_face]=}')  # デバッグメッセージを追加
-    
-    if base_face not in development_data.keys() or not development_data[base_face]:  # 未探索の面をスキップ
-        reason = f"基準面 {base_face} は development_data に存在しません。スキップします。"
-        print('スキップ理由: ',reason)
-        print('----------process_connected_face 関数を終了します----------') # デバッグメッセージを追加
-        return -1, development_data, reason
-
-    num_vertices = len(development_data[base_face]['coordinates'])
-    print(f"基準面 {base_face} の頂点数: {num_vertices}")
-
-    # search_direction が頂点数を超えないようにする
-    if search_direction >= num_vertices:
-        reason = f"探索方向 {search_direction} は基準面の頂点数 {num_vertices} を超えています。スキップします。"
-        print('スキップ理由: ',reason)
-        print('----------process_connected_face 関数を終了します----------') # デバッグメッセージを追加
-        return -1, development_data, reason
-
-    # 基準面の共有辺の頂点インデックスを取得
-    vertex_index1 = development_data[base_face]['coordinates'][search_direction][0]
-    vertex_index2 = development_data[base_face]['coordinates'][(search_direction + 1) % num_vertices][0]
-    print(f"共有辺の頂点インデックス: {int(vertex_index1)}, {int(vertex_index2)}")
-
-    # 面に接続する面を探索
-    connected_face_index = find_connected_face(rotated_face_data, base_face, vertex_index1, vertex_index2)
-    if connected_face_index[0] == -1:
-        print(f"接続する面が見つかりませんでした: 基準面 {base_face}, 探索方向 {search_direction}")
-    else:
-        print(f"接続する面が見つかりました: 面 {connected_face_index[0]}")
-
-    # 接続する面が見つからない場合
-    if connected_face_index[0] == -1:
-        reason = f"接続する面が見つかりませんでした: 基準面 {base_face}, 探索方向 {search_direction}"
-        print('スキップ理由: ',reason)
-        print('----------process_connected_face 関数を終了します----------') # デバッグメッセージを追加
-        return -1, development_data, reason
-
-    target_face = connected_face_index[0]
-
-    # 訪問済みの面をスキップ
-    if target_face in development_data.keys():
-        reason = f"面 {target_face} はすでに訪問済みです。スキップします。"
-        print('スキップ理由: ',reason)
-        print('----------process_connected_face 関数を終了します----------') # デバッグメッセージを追加
-        return -1, development_data, reason
-
-    # 対象面が正五角形の場合、六角形がすべて配置されるまで処理をスキップ
-    if target_face <= 11 and not all_hexagon_done:
-        reason = f"面 {target_face} は正五角形ですが、すべての六角形が配置されていません。スキップします。"
-        print('スキップ理由: ',reason)
-        print('----------process_connected_face 関数を終了します----------') # デバッグメッセージを追加
-        return -1, development_data, reason
-
-    # 対象面のインデックスと共有辺の頂点インデックスを取得
-    shared_vertices = connected_face_index[1]
-    print(f"共有頂点: {shared_vertices}")
-
-    # 対象面のデータを初期化
-    development_data[target_face] = {}
-
-    # 正五角形または正六角形の辺の長さを設定
-    distance_side = distance_side5 if target_face <= 11 else distance_side6
-
-    # 対象面の中心座標を計算して更新
-    center = calculate_center(development_data, base_face, shared_vertices, distance_side)
-
-    # フォーマットして表示
-    print_utils.print_center_coordinates(center, message="計算された中心座標")
-
-    # y座標の範囲チェック
-    if not (y_min <= center[1] <= y_max):
-        reason = f"面 {target_face} の中心座標 {center} が y座標の範囲 [{y_min}, {y_max}] を超えています。スキップします。"
-        print('スキップ理由: ',reason)
-        print('----------process_connected_face 関数を終了します----------') # デバッグメッセージを追加
-        return -target_face, development_data, reason
-
-    development_data[target_face]['center'] = center
-
-    # 頂点インデックスを整列
-    development_data[target_face]['coordinates'] = reorder_circular(rotated_face_data[target_face]['coordinates'], vertex_index1, vertex_index2)
-    # 対象面の頂点インデックスをリスト形式で表示
-    print_utils.print_vertex_indices(development_data[target_face], message=f"面 {target_face} の頂点インデックス:")
-
-    # 対象面の頂点座標を基準面からコピー
-    for i in range(len(development_data[target_face]['coordinates'])):
-        if development_data[target_face]['coordinates'][i][0] == vertex_index1:
-            development_data[target_face]['coordinates'][i][1:] = development_data[base_face]['coordinates'][search_direction][1:]
-    print(f'対象面{target_face}の頂点座標を基準面{base_face}からコピーしました。')
-    # 対象面のデータを表示
-    print_utils.print_development_data(development_data[target_face], message=f"面{target_face}のデータ:")
-
-    # 各頂点の座標を計算
-    rotation_angle = 2 * np.pi / 5 if target_face <= 11 else np.pi / 3
-    development_data[target_face] = calculate_coordinates(development_data[target_face], rotation_angle)
-    print('各頂点の座標を計算しました。')
-    # print_coordinates_as_dataframe(development_data[target_face]['coordinates'], message="更新された座標:")
-
-    # 対象面の座標を整列(正六角形の場合)
-    print(f"対象面の座標数: {len(development_data[target_face]['coordinates'])}")
-    if len(development_data[target_face]['coordinates']) == 6:
-        print_utils.print_coordinates_as_dataframe(development_data[target_face]['coordinates'],  development_data[target_face]['center'], message="reorder_hexagon_coordinates実行前:")
-        development_data[target_face]['coordinates'] = reorder_hexagon_coordinates(development_data[target_face])
-        print('対象面の座標を整列しました。')
-        print_utils.print_coordinates_as_dataframe(development_data[target_face]['coordinates'], development_data[target_face]['center'], message="reorder_hexagon_coordinates実行後:")
-
-    # 整列された頂点を DataFrame 形式で表示
-    print_utils.print_development_data(development_data[target_face], message=f"面{target_face}のデータ:")
-
-    # 対象面を訪問済みに追加
-    visited_faces.add(target_face)
-    print(f"訪問済みの面: {visited_faces}")
-    print('----------process_connected_face 関数を終了します----------') # デバッグメッセージを追加
-    return target_face, development_data, None
-
-
-def all_directions_explored(explored_directions, start_face=12, end_face=31, directions=6):
-    """
-    指定された範囲の面がすべての方向を探索済みか確認する関数。
-
-    Args:
-        explored_directions (dict): 各面の探索済み方向を記録する辞書。
-        start_face (int): チェックを開始する面のインデックス。
-        end_face (int): チェックを終了する面のインデックス。
-        directions (int): 各面の方向数（デフォルトは6方向）。
-
-    Returns:
-        bool: すべての方向が探索済みなら True、それ以外は False。
-    """
-    for face in range(start_face, end_face + 1):
-        if len(explored_directions[face]) < directions:
-            return False
-    return True
-
-
-# 次の基準面を選択する関数の修正
-def select_next_base_and_direction(development_data, explored_directions):
-    """
-    次の base_face と search_direction を選択する関数。
-
-    Args:
-        development_data (dict): 展開図のデータ。
-        explored_directions (dict): 各面の探索済み方向を記録する辞書。
-
-    Returns:
-        tuple: (base_face, search_direction)
-    """
-    for base_face in development_data.keys():
-        if not development_data[base_face]:  # 未探索の面をスキップ
-            continue
-        num_vertices = len(development_data[base_face]['coordinates'])  # 各面の頂点数を取得
-        unexplored_directions = set(range(num_vertices)) - explored_directions[base_face]
-        if unexplored_directions:
-            search_direction = sorted(unexplored_directions)[0]  # 最初の未探索方向を選択
-            explored_directions[base_face].add(search_direction)
-            return base_face, search_direction
-
-    # 未探索の面がある場合、ランダムに選択
-    unexplored_faces = [face for face in development_data.keys() if len(explored_directions[face]) < len(development_data[face]['coordinates'])]
-    if unexplored_faces:
-        base_face = random.choice(unexplored_faces)
-        num_vertices = len(development_data[base_face]['coordinates'])
-        unexplored_directions = set(range(num_vertices)) - explored_directions[base_face]
-        search_direction = sorted(unexplored_directions)[0]
-        explored_directions[base_face].add(search_direction)
-        return base_face, search_direction
-
-    # すべて探索済みの場合
-    return None, None
-
-
-# arrange_faces_random_walk 関数内の修正
-def arrange_faces_random_walk(development_data, rotated_face_data, distance_side5, distance_side6, max_iterations=1000):
-    """
-    最初の一列を配置した後、ランダムウォークで六角形だけを配置する関数。
-
-    Args:
-        development_data: 展開図のデータ (辞書型)
-        rotated_face_data: 回転させた面のデータ (辞書型)
-        distance_side5: 正五角形の辺の長さ
-        distance_side6: 正六角形の辺の長さ
-        max_iterations: ランダムウォークの最大試行回数 (デフォルトは3)
-    """
-    # y_min と y_max を計算
-    y_min, y_max = calculate_y_limits(distance_side5, distance_side6)
-
-    # explored_directions を初期化
-    explored_directions = {face: set() for face in range(len(rotated_face_data))}
-
+    development_data = {}
     visited_faces = set()
-    visited_faces.add(0)  # 面0を初期値としてセット
-    base_face = 0  # 最初の基準面
-    all_hexagon_done = True  # 正六角形がすべて配置済みかを確認
+    explored_edges = {f: set() for f in range(graph.face_count)}
+    entry_edge_map = {}
 
-    # スキップされた回数をカウントするカウンターと詳細を記録するリスト
-    skip_count = 0
-    skip_details = []  # スキップの詳細を記録するリスト
-    search_direction = 2  # 上方向を初期値として設定
-    hexagon_index = 0  # 1列目の2個目の正六角形のインデックス
-    out_of_bounds_faces = []  # 中心のy座標が制限を超えた面のインデックス
-    # 最初の一列を上方向に配置
-    for _ in range(3):  # 上に3枚配置
-        target_face, development_data, reason = process_connected_face(
-            development_data,
-            rotated_face_data,
-            base_face,
-            search_direction=search_direction,  # 上方向
-            distance_side5=distance_side5,
-            distance_side6=distance_side6,
-            all_hexagon_done=all_hexagon_done,
-            visited_faces=visited_faces,
-            y_min=y_min,
-            y_max=y_max
-        )
-
-        if target_face > 11:
-            hexagon_index = target_face
-
-        if reason:
-            print(f"スキップ理由: {reason}")
-            skip_details.append({"reason": reason, "base_face": base_face, "direction": search_direction})
-            continue
-
-        if target_face == -1:
-            print("探索失敗: 上方向に配置できませんでした。")
-            return development_data
-
-        visited_faces.add(target_face)
-        print(f'{visited_faces=}')
-        # 探索済み方向を記録
-        explored_directions[base_face].add(search_direction)
-        # explored_directions[target_face].add((search_direction + 3) % 6)  # 反対方向も記録
-
-        # 次の基準面を更新
-        base_face = target_face
-
-    # ランダムウォークで六角形を配置
-    base_face = hexagon_index  # 最後に配置した六角形を基準面として設定
-    # directions = [0, 1, 2, 3, 4, 5]  # 六角形の探索方向
-    hexagon_count = 20  # len(rotated_face_data) - 12  # 正五角形を除外した六角形の数
-
-    # 六角形のみをカウント
-    hexagon_visited_count = sum(1 for face in visited_faces if face > 11)
-
-    # forループで試行回数を制限
-    for iteration_count in range(max_iterations):
-        # すべての方向が探索済みならループを終了
-        if all_directions_explored(explored_directions):
-            print("すべての方向が探索済みです。ループを終了します。")
-            break
-
-        # 次の base_face と search_direction を選択
-        if iteration_count != 0:
-            base_face, search_direction = select_next_base_and_direction(development_data, explored_directions)
-            print(f"基準面 {base_face}, 探索方向 {search_direction}")
-        else:
-            print(f'{iteration_count=} の時の{base_face=}、{search_direction=}')
-
-        if base_face is None or search_direction is None:
-            print("すべての方向が探索済みです。")
-            break
-
-        # 配置が完了した場合、ループを終了
-        if hexagon_visited_count >= hexagon_count:
-            print("すべての六角形が配置されました。")
-            break
-
-        # 面を探索して配置
-        if base_face < 12:
-            reason = f"基準面 {base_face} は正五角形です。探索をスキップします。"
-            print(f"スキップ理由: {reason}")
-            # skip_details.append({"reason": reason, "base_face": base_face, "direction": search_direction})
-            # base_face = random.choice(list([face for face in visited_faces if face >= 12]))  # ランダムに基準面を変更
-            # skip_count += 1  # スキップされた回数をカウント
-            continue
-
-        # 面を探索して配置
-        target_face, development_data, reason = process_connected_face(
-            development_data,
-            rotated_face_data,
-            base_face,
-            search_direction=search_direction,
-            distance_side5=distance_side5,
-            distance_side6=distance_side6,
-            all_hexagon_done=False,
-            visited_faces=visited_faces,
-            y_min=y_min,
-            y_max=y_max
-        )
-
-        # 空のデータを確認して削除
-        empty_faces = [index for index, data in development_data.items() if data == {}]
-        for empty_face in empty_faces:
-            del development_data[empty_face]  # 空のデータを削除
-            if empty_face in visited_faces:
-                print(f"面 {empty_face} のデータが空です。visited_faces から削除します。")
-                visited_faces.remove(empty_face)
-
-        if target_face < 0:
-            # reason = f"探索失敗: 基準面 {base_face}, 探索方向 {search_direction}"
-            print(f"スキップ理由: {reason}")
-            skip_details.append({"reason": reason, "base_face": base_face, "direction": search_direction})
-            # base_face = random.choice(list([face for face in visited_faces if face >= 12]))  # ランダムに基準面を変更
-            if target_face != -3:
-                # print(f"スキップ理由: {reason}")
-                out_of_bounds_faces.append(-target_face)
-            skip_count += 1  # スキップされた回数をカウント
-            continue
-
-        # 配置成功時のみ更新
-        if target_face not in visited_faces:
-            visited_faces.add(target_face)
-            # if target_face > 11:
-                # base_face = target_face  # 次の基準面を更新
-        # 配置に成功した面が out_of_bounds_faces に含まれている場合、削除
-        if target_face in out_of_bounds_faces:
-            out_of_bounds_faces.remove(target_face)
-            print(f"面 {target_face} を out_of_bounds_faces から削除しました。")
-
-        # 六角形のみをカウント
-        hexagon_visited_count = sum(1 for face in visited_faces if face > 11)
-
-    # 条件を修正
-    print("すべての六角形が配置されました。" if hexagon_visited_count >= hexagon_count else "配置が完了しませんでした。")
-    print(f"スキップされた回数: {skip_count}")  # スキップされた回数を出力
-
-    # 制限を超えて配置される面のインデックスを表示
-    print('制限を超えて配置される面のインデックスを表示')
-    print(f'{set(out_of_bounds_faces)=}')
-    print('\n')
-
-    # 空のデータが記録されたインデックスのリスト
-    print('空のデータが記録されたインデックスのリスト')
-    try: 
-        print(f'{empty_faces=}') # type: ignore
-    except NameError: 
-        print('まだ、存在しませんです。続行します。')
-
-    # 残りの五角形を配置
-    print("五角形を配置します。")
-
-    # explored_directions を初期化
-    explored_directions = {face: set() for face in range(len(rotated_face_data))}
-
-    # counter_pentで試行回数を制限
-    count_pent = 0  # 五角形の配置回数をカウント
-    while True:
-        # すべての方向が探索済みならループを終了
-        if all_directions_explored(explored_directions,start_face=0, end_face=12, directions=5):
-            print("すべての方向が探索済みです。ループを終了します。")
-            break
-
-        # 次の base_face と search_direction を選択
-        while True:
-            base_face, search_direction = select_next_base_and_direction(development_data, explored_directions)
-            if search_direction in [2, 5]:
-                break
-        print(f"基準面 {base_face}, 探索方向 {search_direction}")
-
-        if base_face is None or search_direction is None:
-            print("すべての方向が探索済みです。")
-            break
-
-        # 配置が完了した場合、ループを終了
-        if len(development_data.keys()) == 32:
-            print("すべての面が配置されました。")
-            break
-
-        target_face, development_data, reason = process_connected_face(
-            development_data,
-            rotated_face_data,
-            base_face,
-            search_direction=search_direction,
-            distance_side5=distance_side5,
-            distance_side6=distance_side6,
-            all_hexagon_done=True,  # 五角形の配置を許可
-            visited_faces=visited_faces,
-        )
-
-        # 空のデータを確認して削除
-        empty_faces = [index for index, data in development_data.items() if data == {}]
-        for empty_face in empty_faces:
-            del development_data[empty_face]  # 空のデータを削除
-            if empty_face in visited_faces:
-                print(f"面 {empty_face} のデータが空です。visited_faces から削除します。")
-                visited_faces.remove(empty_face)
-
-        if target_face < 0:
-            # reason = f"探索失敗: 基準面 {base_face}, 探索方向 {search_direction}"
-            print(f"スキップ理由: {reason}")
-            skip_details.append({"reason": reason, "base_face": base_face, "direction": search_direction})
-            if target_face != -3:
-                out_of_bounds_faces.append(-target_face)
-            skip_count += 1  # スキップされた回数をカウント
-            continue
-
-        # 配置成功時のみ更新
-        if target_face not in visited_faces:
-            visited_faces.add(target_face)
-            # if target_face > 11:
-                # base_face = target_face  # 次の基準面を更新
-        # 配置に成功した面が out_of_bounds_faces に含まれている場合、削除
-        if target_face in out_of_bounds_faces:
-            out_of_bounds_faces.remove(target_face)
-            print(f"面 {target_face} を out_of_bounds_faces から削除しました。")
-        if count_pent >= 15000:
-            print(f"五角形の配置回数が上限に達しました。({count_pent=})")
-            print("五角形の配置が完了しませんでした。")
-            break
-        count_pent += 1  # 五角形の配置回数をカウント
-
-    print("すべての五角形が配置されました。")
-
-    # スキップの詳細を出力
-    # print("スキップの詳細:")
-    # for detail in skip_details:
-    #     print(f"理由: {detail['reason']}, 基準面: {detail['base_face']}, 探索方向: {detail['direction']}")
-
-    # スキップの詳細をCSVファイルに保存
-    with open("./output/skip_details_log.csv", "w", newline="", encoding="utf-8") as csvfile:
-        fieldnames = ["reason", "base_face", "direction"]
-        writer = csv.DictWriter(csvfile, fieldnames=fieldnames)
-
-        writer.writeheader()  # ヘッダーを書き込む
-        writer.writerows(skip_details)  # スキップの詳細を書き込む
-    print("スキップの詳細を 'skip_details_log.csv' に保存しました。")
-    print(f'スキップ回数: {skip_count}')
-
-    # CSVファイルに出力
-    file_name = './output/exploration_status.csv'
-    status_data = []
-    for face_index, directions in explored_directions.items():
-        row = {"face_index": face_index}
-        for i in range(6):
-            row[f"direction_{i}"] = 'o' if i in directions else ' ' # type: ignore
-        status_data.append(row)
-    fieldnames = ["face_index"] + [f"direction_{i}" for i in range(6)] # ヘッダーを定義
-
-    data_loader.save_data_to_csv(status_data, file_name, fieldnames=fieldnames, use_google_drive=False)
-
-    print(f"探索状況を '{file_name}' に保存しました。")
-
-    # print("探索状況を 'exploration_status.csv' に保存しました。")
-
-    # 座標の存在状況を 'coordinates_status.csv' に保存する
-    # データを準備
-    status_data = []
-    fieldnames = ["face_index", "has_coordinates"]  # ヘッダーを定義
-
-    for face_index, face_data in development_data.items():
-        has_coordinates = "Yes" if "coordinates" in face_data and face_data["coordinates"] else "No"
-        status_data.append({"face_index": face_index, "has_coordinates": has_coordinates})
-
-    # CSVファイルに書き出す
-    output_file="./output/coordinates_status.csv"
-    data_loader.save_data_to_csv(status_data, output_file, fieldnames, use_google_drive=False)
-    # print("座標の存在状況を 'coordinates_status.csv' に保存しました。")
-
-    # calculate_angles(rotated_face_data)
-    # print("各面の角度を計算しました。")
-
-    # numpy.ndarray をリストに変換して保存
-    development_data_serializable = data.convert_ndarray_to_list(development_data)
-
-    # 保存先のファイルパスを指定
-    json_save_path = './output/development_data.json'
+    # --- 手順0: 面0を原点に配置 ---
+    base_face = 0
+    v_indices = graph.faces[base_face]
+    pts_3d = [graph.vertices[v] for v in v_indices]
+    center_3d = np.mean(pts_3d, axis=0)
     
-    # JSON形式で保存するコード
-    data_loader.save_data_to_json(development_data_serializable, json_save_path, use_google_drive=False)
-    print(f"development_data を '{json_save_path}' に保存しました。")
+    # 手順1: X軸平行辺(Edge 0)の設定
+    p0_3d = pts_3d[0]
+    p1_3d = pts_3d[1]
+    u_3d = (p1_3d - p0_3d) / (np.linalg.norm(p1_3d - p0_3d) + 1e-10)
+    v_3d_approx = center_3d - p0_3d
+    v_3d = v_3d_approx - np.dot(v_3d_approx, u_3d) * u_3d
+    v_3d = v_3d / (np.linalg.norm(v_3d) + 1e-10)
 
-    return development_data
+    initial_coords = []
+    for v_idx, V in zip(v_indices, pts_3d):
+        diff = V - center_3d
+        initial_coords.append([int(v_idx), np.dot(diff, u_3d), np.dot(diff, v_3d)])
+        
+    development_data[base_face] = {'center': [0.0, 0.0], 'coordinates': initial_coords, 'type': 'poly-face'}
+    visited_faces.add(base_face)
+
+    is_soccer_ball_type = any(len(graph.faces[f]) == 6 for f in range(graph.face_count))
+    if papercraft and is_soccer_ball_type:
+        # 拘束条件の再定義
+        i5 = inner_radii.get(5, 0.3) if inner_radii else 0.3
+        i6 = inner_radii.get(6, 0.35) if inner_radii else 0.35
+        # 先輩の新しい方程式（上下大幅緩和版 -> 限界テスト）
+        y_min_limit = -(i6 * 6 + i5)
+        y_max_limit = -i6
+        
+        # 手順1の続き: X軸平行辺に繋がる6角形を確定配置
+        v1_idx, v2_idx = v_indices[0], v_indices[1]
+        first_nb = next((f for f in graph.edge_to_faces[tuple(sorted((int(v1_idx), int(v2_idx))))] if f != base_face))
+        
+        success, nfd = _calculate_neighbor_placement(development_data[base_face], graph.faces[first_nb], v1_idx, v2_idx, None, graph)
+        if success:
+            development_data[first_nb] = nfd
+            visited_faces.add(first_nb)
+            explored_edges[base_face].add(0)
+            neighbor_v = graph.faces[first_nb]
+            for j in range(len(neighbor_v)):
+                if (neighbor_v[j] == v2_idx and neighbor_v[(j+1)%len(neighbor_v)] == v1_idx):
+                    entry_edge_map[first_nb] = j
+                    break
+
+        # 手順2〜4: 6角形だけを一直線に配置
+        hex_indices = [f for f in range(graph.face_count) if len(graph.faces[f]) == 6]
+        for _retry_spine in range(100):
+            if all(f in visited_faces for f in hex_indices): break
+            # リセット：面0だけを残して白紙に戻す
+            visited_faces = {base_face}
+            development_data = {base_face: development_data[base_face]}
+            for f in range(graph.face_count): explored_edges[f].clear()
+            entry_edge_map.clear()
+            
+            # 手順1の再実行: 最初の6角形を配置
+            v1_idx, v2_idx = v_indices[0], v_indices[1]
+            first_nb = next((f for f in graph.edge_to_faces[tuple(sorted((int(v1_idx), int(v2_idx))))] if f != base_face))
+            success, nfd = _calculate_neighbor_placement(development_data[base_face], graph.faces[first_nb], v1_idx, v2_idx, None, graph)
+            if success:
+                development_data[first_nb] = nfd
+                visited_faces.add(first_nb)
+                explored_edges[base_face].add(0)
+                for j in range(6):
+                    if graph.faces[first_nb][j] == v2_idx and graph.faces[first_nb][(j+1)%6] == v1_idx:
+                        entry_edge_map[first_nb] = j
+                        break
+            
+            stack = [f for f in list(visited_faces) if len(graph.faces[f]) == 6]
+            while stack and not all(f in visited_faces for f in hex_indices):
+                curr = stack[-1]
+                v_ind = graph.faces[curr]
+                entry_idx = entry_edge_map.get(curr, -1)
+                order = list(range(6))
+                if entry_idx != -1:
+                    # 6角形の隣人は entry_idx ± 2 にある (±3は5角形)
+                    targets = [(entry_idx + 2) % 6, (entry_idx + 4) % 6]
+                    for t in targets:
+                        if t in order: order.remove(t)
+                    random.shuffle(targets)
+                    random.shuffle(order)
+                    order = targets + order
+                else:
+                    random.shuffle(order)
+                
+                found = False
+                for i in order:
+                    if i in explored_edges[curr]: continue
+                    v1, v2 = v_ind[i], v_ind[(i+1)%6]
+                    nb = next((f for f in graph.edge_to_faces[tuple(sorted((int(v1), int(v2))))] if f != curr), None)
+                    if nb is not None and nb not in visited_faces and len(graph.faces[nb]) == 6:
+                        success, nf = _calculate_neighbor_placement(development_data[curr], graph.faces[nb], v1, v2, None, graph)
+                        if success and not _check_overlap(nf, development_data):
+                            # 先輩の極限象限制限 (x >= 0, y_min_limit <= y <= y_max_limit)
+                            # 演算誤差を考慮し、0.01 の遊びを持たせる
+                            nc = nf['center']
+                            if nc[0] >= -0.01 and y_min_limit - 0.01 <= nc[1] <= y_max_limit + 0.01:
+                                development_data[nb] = nf
+                                visited_faces.add(nb)
+                                explored_edges[curr].add(i)
+                                for j in range(6):
+                                    if graph.faces[nb][j] == v2 and graph.faces[nb][(j+1)%6] == v1:
+                                        entry_edge_map[nb] = j
+                                        break
+                                stack.append(nb)
+                                found = True
+                                break
+                    explored_edges[curr].add(i)
+                if not found: stack.pop()
+            if all(f in visited_faces for f in hex_indices): break
+            for f in hex_indices: explored_edges[f].clear()
+
+        # 手順5: 残りの5角形を隙間に配置
+        pent_indices = [f for f in range(graph.face_count) if len(graph.faces[f]) == 5 and f != base_face]
+        for f_idx in [f for f in list(visited_faces) if len(graph.faces[f]) == 6]:
+            v_ind = graph.faces[f_idx]
+            for i in range(len(v_ind)):
+                v1, v2 = v_ind[i], v_ind[(i+1)%len(v_ind)]
+                nb = next((f for f in graph.edge_to_faces[tuple(sorted((int(v1), int(v2))))] if f != f_idx), None)
+                if nb is not None and nb in pent_indices and nb not in visited_faces:
+                    success, nf = _calculate_neighbor_placement(development_data[f_idx], graph.faces[nb], v1, v2, None, graph)
+                    if success and not _check_overlap(nf, development_data):
+                        # 5角形は、x軸と平行な辺（y座標が同じ）にのみ接続を許可する
+                        coords_2d = {int(c[0]): np.array(c[1:]) for c in development_data[f_idx]['coordinates']}
+                        if abs(coords_2d[int(v1)][1] - coords_2d[int(v2)][1]) > 1e-4:
+                            continue
+                            
+                        # 5角形も象限制限を尊重（フラップなので遊びを許容。ただし天井 y_max_limit は厳格に）
+                        nc = nf['center']
+                        if nc[0] >= -0.01 and y_min_limit - (i6 * 1.5) <= nc[1] <= y_max_limit + 0.01:
+                            development_data[nb] = nf
+                            visited_faces.add(nb)
+
+        # 手順6: 配置漏れ最終チェック
+        if len(visited_faces) < graph.face_count:
+            for _f_idx in list(visited_faces):
+                v_ind = graph.faces[_f_idx]
+                for i in range(len(v_ind)):
+                    v1, v2 = v_ind[i], v_ind[(i+1)%len(v_ind)]
+                    nb = next((f for f in graph.edge_to_faces[tuple(sorted((int(v1), int(v2))))] if f != _f_idx), None)
+                    if nb is not None and nb not in visited_faces:
+                        success, nf = _calculate_neighbor_placement(development_data[_f_idx], graph.faces[nb], v1, v2, None, graph)
+                        if success and not _check_overlap(nf, development_data):
+                            development_data[nb] = nf
+                            visited_faces.add(nb)
+        
+        return development_data
+
+    # --- 通常の探索 (papercraft=False) ---
+    initial_base_data = development_data[base_face].copy()
+    best_development = development_data.copy()
+    max_placed = len(visited_faces)
+
+    for trial in range(max_iterations // 100 + 1):
+        # 内部状態のリセット (初回以外)
+        if trial > 0:
+            visited_faces = {base_face}
+            development_data = {base_face: initial_base_data}
+            explored_edges = {f: set() for f in range(graph.face_count)}
+
+        # 境界にある面（未訪問の隣接面を持つ面）のリスト
+        boundary_faces = [base_face]
+        
+        while boundary_faces and len(visited_faces) < graph.face_count:
+            # 境界からランダムに面を選択
+            current_base = random.choice(boundary_faces)
+            v_indices = graph.faces[current_base]
+            n = len(v_indices)
+            
+            # まだ試していないエッジをランダムに試す
+            edge_indices = [i for i in range(n) if i not in explored_edges[current_base]]
+            if not edge_indices:
+                boundary_faces.remove(current_base)
+                continue
+                
+            random.shuffle(edge_indices)
+            found_any_neighbor = False
+            
+            for i in edge_indices:
+                explored_edges[current_base].add(i)
+                v1_idx, v2_idx = v_indices[i], v_indices[(i + 1) % n]
+                edge = tuple(sorted((int(v1_idx), int(v2_idx))))
+                
+                neighbor = next((f for f in graph.edge_to_faces.get(edge, []) if f != current_base), None)
+                
+                if neighbor is None or neighbor in visited_faces:
+                    continue
+                
+                # 配置試行
+                success, new_face_data = _calculate_neighbor_placement(
+                    development_data[current_base],
+                    graph.faces[neighbor],
+                    v1_idx, v2_idx,
+                    y_limits,
+                    graph
+                )
+                
+                if success:
+                    if not _check_overlap(new_face_data, development_data):
+                        development_data[neighbor] = new_face_data
+                        visited_faces.add(neighbor)
+                        boundary_faces.append(neighbor)
+                        found_any_neighbor = True
+                        break # この面からの1ステップ成功
+            
+            if not found_any_neighbor:
+                # この面から試せるエッジがもうない場合、境界から外す
+                if all(i in explored_edges[current_base] for i in range(n)):
+                    if current_base in boundary_faces:
+                        boundary_faces.remove(current_base)
+
+        # 暫定ベストの更新
+        if len(visited_faces) > max_placed:
+            max_placed = len(visited_faces)
+            best_development = development_data.copy()
+            
+        if max_placed == graph.face_count:
+            break
+            
+    print(f"--- Unfolding Complete: {max_placed}/{graph.face_count} faces placed ---")
+    return best_development
+
+def _calculate_neighbor_placement(base_data, neighbor_v_indices, v1_idx, v2_idx, y_limits, graph):
+    """
+    共有辺を軸に、隣接する面の3D形状を2D平面に等長変換（パタンと倒す）して配置します。
+    """
+    coords_2d = {int(c[0]): np.array(c[1:]) for c in base_data['coordinates']}
+    p1_2d = coords_2d[int(v1_idx)]
+    p2_2d = coords_2d[int(v2_idx)]
+    center_base_2d = np.array(base_data['center'])
+    
+    # 2Dでの共有辺のベクトル
+    edge_vec_2d = p2_2d - p1_2d
+    edge_len_2d = np.linalg.norm(edge_vec_2d)
+    if edge_len_2d == 0: return False, None
+    
+    u_2d = edge_vec_2d / edge_len_2d
+    # baseの外側に向く法線ベクトル v_2d
+    v_2d = np.array([-u_2d[1], u_2d[0]])
+    mid_2d = (p1_2d + p2_2d) / 2
+    if np.dot(v_2d, mid_2d - center_base_2d) < 0:
+        v_2d = -v_2d
+        
+    # 3Dでの共有辺
+    p1_3d = graph.vertices[int(v1_idx)]
+    p2_3d = graph.vertices[int(v2_idx)]
+    edge_vec_3d = p2_3d - p1_3d
+    edge_len_3d = np.linalg.norm(edge_vec_3d)
+    
+    if edge_len_3d == 0: return False, None
+    u_3d = edge_vec_3d / edge_len_3d
+    
+    # neighbor面の中心
+    pts_3d = [graph.vertices[int(v)] for v in neighbor_v_indices]
+    center_3d = np.mean(pts_3d, axis=0)
+    
+    # 3Dでの面内・共有辺垂直方向のベクトル v_3d
+    mid_3d = (p1_3d + p2_3d) / 2
+    v_3d_approx = center_3d - mid_3d
+    v_3d = v_3d_approx - np.dot(v_3d_approx, u_3d) * u_3d
+    norm_v_3d = np.linalg.norm(v_3d)
+    
+    if norm_v_3d > 1e-8:
+        v_3d = v_3d / norm_v_3d
+    else:
+        for pt in pts_3d:
+            vec = pt - mid_3d
+            vec_perp = vec - np.dot(vec, u_3d) * u_3d
+            if np.linalg.norm(vec_perp) > 1e-8:
+                v_3d = vec_perp / np.linalg.norm(vec_perp)
+                break
+                
+    # 3Dから2Dへのマッピング
+    new_coords = []
+    for v_idx_neighbor in neighbor_v_indices:
+        V = graph.vertices[int(v_idx_neighbor)]
+        diff = V - mid_3d
+        x = np.dot(diff, u_3d)
+        y = np.dot(diff, v_3d)
+        # y方向は、2Dでは base の外側に向かう v_2d に対応する
+        P_2d = mid_2d + x * u_2d + y * v_2d
+        new_coords.append([int(v_idx_neighbor), P_2d[0], P_2d[1]])
+        
+    new_center = mid_2d + np.dot(center_3d - mid_3d, u_3d) * u_2d + np.dot(center_3d - mid_3d, v_3d) * v_2d
+    
+    # Y制限チェック
+    if y_limits:
+        if new_center[1] < y_limits[0] or new_center[1] > y_limits[1]:
+            return False, None
+            
+    return True, {
+        'center': new_center.tolist(),
+        'coordinates': new_coords,
+        'type': 'poly-face'
+    }
+
+def _polygons_intersect(coords1, coords2, tolerance=1e-4):
+    n1 = len(coords1)
+    n2 = len(coords2)
+    
+    shared_vertices = 0
+    for i in range(n1):
+        for j in range(n2):
+            if np.linalg.norm(coords1[i] - coords2[j]) < tolerance:
+                shared_vertices += 1
+
+    if shared_vertices >= 2:
+        return False
+        
+    def orientation(p, q, r):
+        val = (q[1] - p[1]) * (r[0] - q[0]) - (q[0] - p[0]) * (r[1] - q[1])
+        if abs(val) < 1e-8: return 0
+        return 1 if val > 0 else 2
+        
+    def on_segment(p, q, r):
+        return (min(p[0], r[0]) - tolerance <= q[0] <= max(p[0], r[0]) + tolerance and 
+                min(p[1], r[1]) - tolerance <= q[1] <= max(p[1], r[1]) + tolerance)
+
+    def do_intersect(p1, q1, p2, q2):
+        o1 = orientation(p1, q1, p2)
+        o2 = orientation(p1, q1, q2)
+        o3 = orientation(p2, q2, p1)
+        o4 = orientation(p2, q2, q1)
+
+        if o1 != o2 and o3 != o4: return True
+        if o1 == 0 and on_segment(p1, p2, q1): return True
+        if o2 == 0 and on_segment(p1, q2, q1): return True
+        if o3 == 0 and on_segment(p2, p1, q2): return True
+        if o4 == 0 and on_segment(p2, q1, q2): return True
+        return False
+
+    for i in range(n1):
+        p1 = coords1[i]
+        q1 = coords1[(i+1)%n1]
+        for j in range(n2):
+            p2 = coords2[j]
+            q2 = coords2[(j+1)%n2]
+            
+            if (np.linalg.norm(p1 - p2) < tolerance or 
+                np.linalg.norm(p1 - q2) < tolerance or 
+                np.linalg.norm(q1 - p2) < tolerance or 
+                np.linalg.norm(q1 - q2) < tolerance):
+                continue
+                
+            if do_intersect(p1, q1, p2, q2):
+                return True
+                
+    c1 = np.mean(coords1, axis=0)
+    c2 = np.mean(coords2, axis=0)
+    if np.linalg.norm(c1 - c2) < tolerance:
+        return True
+        
+    return False
+
+def _check_overlap(new_face, development_data):
+    """
+    正確な線分交差判定を用いて、面同士の重なりをチェックします。
+    わずかに（0.995倍）縮小して判定することで、数値誤差による重なりを許容します。
+    """
+    coords1_raw = np.array([c[1:] for c in new_face['coordinates']])
+    center1 = np.mean(coords1_raw, axis=0)
+    # 1.0% 縮小
+    coords1 = center1 + (coords1_raw - center1) * 0.99
+
+    for f_idx, f_data in development_data.items():
+        coords2_raw = np.array([c[1:] for c in f_data['coordinates']])
+        center2 = np.mean(coords2_raw, axis=0)
+        coords2 = center2 + (coords2_raw - center2) * 0.99
+
+        if _polygons_intersect(coords1, coords2):
+            return True
+    return False

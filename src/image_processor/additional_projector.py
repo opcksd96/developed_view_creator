@@ -1,11 +1,15 @@
 '''
 
 '''
-import numpy as np
 import matplotlib.pyplot as plt
+import numpy as np
 
-import utils.data_loader as data_loader
-from .data_generator import create_parallels_data, create_meridians_data  # データ生成モジュールをインポート
+from src.utils import data_loader as data_loader
+
+from .data_generator import (  # データ生成モジュールをインポート
+    create_meridians_data,
+    create_parallels_data,
+)
 
 
 def additional_projection(globe_shape_data, image_processing_data):
@@ -27,7 +31,7 @@ def additional_projection(globe_shape_data, image_processing_data):
     
     # 境界線データの準備
     closed_coordinates_list = []
-    for face_index, coordinates_data in globe_shape_data['projection_data'].items():
+    for face_index, coordinates_data in globe_shape_data.projection_data.items():
         vertices2d = coordinates_data['vertices2d']
 
         # [[vertices2d[i]['x'], vertices2d[i]['y']] for i in vertices2d.keys()]
@@ -51,8 +55,8 @@ def additional_projection(globe_shape_data, image_processing_data):
         closed_coordinates_list.append(closed_coordinates)
 
     # 経線と緯線のデータを作成
-    parallels_np = create_parallels_data(globe_shape_data)
     meridians_np = create_meridians_data(globe_shape_data)
+    parallels_np = create_parallels_data(globe_shape_data)
 
     # parallels_np_n, meridians_np_nの実プロット領域に変換したデータを入れる変数を初期化
     parallels_transformed = np.zeros_like(parallels_np)
@@ -89,8 +93,8 @@ def additional_projection(globe_shape_data, image_processing_data):
     plt.show() # 画像を表示
 
     # 緯度線と、経度線のデータを登録する。
-    globe_shape_data['parallels'] = parallels_np # type: ignore
-    globe_shape_data['meridians'] = meridians_np # type: ignore
+    globe_shape_data.parallels = parallels_np # type: ignore
+    globe_shape_data.meridians = meridians_np # type: ignore
 
     # load_data_from_pickle 関数を使用してデータを読み込む
     data_loader.save_data_to_pickle(globe_shape_data, "./output/globe_shape_data.pickle", use_google_drive=False)

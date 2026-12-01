@@ -114,4 +114,3 @@ def calculate_angles(rotated_face_data):
 
             print(f"  Vertex {int(coord[0])}: Angle (radians) = {angle_rad:.6f}, Angle (degrees) = {angle_deg:.2f}")
         print()
-

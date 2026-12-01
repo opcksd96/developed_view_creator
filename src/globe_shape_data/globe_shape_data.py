@@ -100,6 +100,9 @@ class GlobeShapeData:
         self._projection_data = self.initialize_projection_data(self.vertices, self.faces)      # 3次元立体と、2次元展開図の諸情報   
         self._adjacency_data = {}       # 隣接データ * 32
         self._constants = self.calculate_face_constants(self.projection_data)            # 計算用定数 * 5
+        self._image_array = None
+        self._parallels = None
+        self._meridians = None
 
     @property
     def vertices(self):
@@ -151,6 +154,30 @@ class GlobeShapeData:
         """側面リストを設定します。"""
         self._constants = value
 
+    @property
+    def image_array(self):
+        return self._image_array
+    
+    @image_array.setter
+    def image_array(self, value):
+        self._image_array = value
+
+    @property
+    def parallels(self):
+        return self._parallels
+
+    @parallels.setter
+    def parallels(self, value):
+        self._parallels = value
+
+    @property
+    def meridians(self):
+        return self._meridians
+
+    @meridians.setter
+    def meridians(self, value):
+        self._meridians = value
+
     def register_vertices_data(self, vertices):
         """頂点座標データを登録する関数"""
         vertices_data = {}
@@ -171,26 +198,30 @@ class GlobeShapeData:
 
     def register_faces_data(self, faces):
         """faces データを登録する関数"""
-        faces_data = [[] * 32]
-        for face_index in range(len(faces)):
-            faces_data[face_index] = faces[face_index]
+        faces_data = {}
+        if isinstance(faces, dict):
+            for face_index, vertices in faces.items():
+                faces_data[face_index] = vertices
+        else:
+            for face_index in range(len(faces)):
+                faces_data[face_index] = faces[face_index]
         return faces_data
 
     def initialize_projection_data(self, vertices, faces):
         """projection_data を初期化する関数"""
-        face_type = self.register_face_types(faces)
-        vertices3d = self.register_face_vertices(vertices, faces)
-        center3d = self.calculate_center3d(vertices3d)
-        plane_equation = self.calculate_plane_equation(vertices3d, center3d)
+        face_types = self.register_face_types(faces)
+        vertices3d_dict = self.register_face_vertices(vertices, faces)
+        center3d_dict = self.calculate_center3d(vertices3d_dict)
+        plane_equation_dict = self.calculate_plane_equation(vertices3d_dict, center3d_dict)
         projection_data = {}
-        for i in range(32):
+        for i in range(len(faces)):
             projection_data[i] = {
-                'face_type': face_type[i],
-                'vertices3d': vertices3d[i],
+                'face_type': face_types[i],
+                'vertices3d': vertices3d_dict[i],
                 'vertices2d': {},
-                'center3d': center3d[i],
+                'center3d': center3d_dict[i],
                 'center2d': {},
-                "plane_equation": plane_equation[i],
+                "plane_equation": plane_equation_dict[i],
                 "transformation_matrix": [],
                 "translation_vector": [],
             }
@@ -198,29 +229,33 @@ class GlobeShapeData:
 
     def register_face_types(self, faces):
         """各面の形状を登録する関数"""
-        face_type = []
-        for face_index in range(len(faces)):
-            face_type = 'pentagon' if len(faces[face_index]) == 5 else 'hexagon'
-        return face_type
+        face_types = {}
+        for face_index, vertices in faces.items():
+            n = len(vertices)
+            if n == 5: face_types[face_index] = 'pentagon'
+            elif n == 6: face_types[face_index] = 'hexagon'
+            else: face_types[face_index] = f'{n}-gon'
+        return face_types
 
     def register_face_vertices(self, vertices, faces):
         """面の頂点座標を登録する関数"""
         vertices3d = {}
         for face_index, vertices_indices in faces.items():
+            vertices3d[face_index] = {}
             for vertex_index in vertices_indices:
-                vertices3d[face_index] = {}
                 vertices3d[face_index][vertex_index] = vertices[vertex_index]
         return vertices3d
 
     def calculate_center3d(self, vertices3d_data):
         """center3d を計算する関数"""
         center3d = {}
-        for face_index in range(len(vertices3d_data)):
-            vertices3d = self.get_face_vertices_3d(face_index)
-            vertices3d_list = list()
-            for vertex3d in vertices3d:
-                vertices3d_list.append(vertex3d['coordinates'])
-            x, y, z = np.mean(vertices3d_list, axis=0)
+        for face_index, face_vertices in vertices3d_data.items():
+            vertices_coords = []
+            for v_data in face_vertices.values():
+                vertices_coords.append([v_data['x'], v_data['y'], v_data['z']])
+            
+            center_coords = np.mean(vertices_coords, axis=0)
+            x, y, z = center_coords
             r, theta, phi, u, v = self.cartesian_to_spherical(x, y, z)
             center3d[face_index] = {
                 'x': self.set_near_zero_to_zero(x),
@@ -234,104 +269,119 @@ class GlobeShapeData:
             }
         return center3d
 
-    def calculate_plane_equation(self, vertices3d_data, center3d_data):
+    def calculate_plane_equation(self, vertices3d_dict, center3d_dict):
         """各面の平面方程式を計算する関数"""
-        plane_equation = {}
-        for face_index in range(len(vertices3d_data)):
-            vertices3d = self.get_face_vertices_3d(face_index)
-            coordinates = list()
-            for vertex3d in vertices3d:
-                coordinates.append(vertex3d['coordinates'])
-            center3d = self.get_face_center3d(face_index)
-            v1 = np.array(coordinates[1]) - np.array(coordinates[0])
-            v2 = np.array(coordinates[2]) - np.array(coordinates[0])
-            normal_vector = np.cross(v1, v2)
-            normal_vector = normal_vector / np.linalg.norm(normal_vector)
-            a, b, c = normal_vector
-            d = -np.dot(normal_vector, center3d)
-            plane_equation[face_index] = {
+        plane_equations = {}
+        for face_index in vertices3d_dict.keys():
+            # 頂点座標を取得 (最初の3点を使用)
+            indices = list(vertices3d_dict[face_index].keys())
+            v0 = vertices3d_dict[face_index][indices[0]]
+            v1 = vertices3d_dict[face_index][indices[1]]
+            v2 = vertices3d_dict[face_index][indices[2]]
+            
+            p0 = np.array([v0['x'], v0['y'], v0['z']])
+            p1 = np.array([v1['x'], v1['y'], v1['z']])
+            p2 = np.array([v2['x'], v2['y'], v2['z']])
+            
+            # ベクトル生成
+            vec1 = p1 - p0
+            vec2 = p2 - p0
+            
+            # 法線ベクトル (外積)
+            normal = np.cross(vec1, vec2)
+            normal = normal / np.linalg.norm(normal)
+            
+            # 平面の方程式 ax + by + cz + d = 0
+            # d = -(ax + by + cz)
+            center = center3d_dict[face_index]
+            center_vec = np.array([center['x'], center['y'], center['z']])
+
+            # 法線ベクトルが外側を向くように調整
+            if np.dot(normal, center_vec) < 0:
+                normal = -normal
+
+            a, b, c = normal
+            d = -np.dot(normal, center_vec)
+            
+            plane_equations[face_index] = {
                 'a': self.set_near_zero_to_zero(a),
                 'b': self.set_near_zero_to_zero(b),
                 'c': self.set_near_zero_to_zero(c),
                 'd': self.set_near_zero_to_zero(d)
             }
-        return plane_equation
+        return plane_equations
+
+    def create_adjacency_data(self):
+        """
+        adjacency_data を作成する関数 (積集合を用いた方法、探索の順番を維持、修正版)
+        指定された頂点ペアの順番で隣接面を探索
+        すべての面を探索対象とする
+        """
+        adjacency_data = {}
+        for face_index1, indices1 in self.faces.items():
+            adjacency_data[face_index1] = []
+
+            # 頂点ペアの順番で隣接面を探索
+            for i in range(len(indices1)):
+                v1 = indices1[i]
+                v2 = indices1[(i + 1) % len(indices1)]  # 次の頂点
+                edge_set = {v1, v2}
+
+                # 他のすべての面を調べる
+                for face_index2, indices2 in self.faces.items():
+                    if face_index1 != face_index2:
+                        indices2_set = set(indices2)
+                        if edge_set.issubset(indices2_set):
+                            adjacency_data[face_index1].append(face_index2)
+                            break
+        self.adjacency_data = adjacency_data
+        return adjacency_data
 
     def calculate_face_constants(self, projection_data):
         """
-        地球の半径（切頂二十面体の中心から頂点までの距離）と、
-        正五角形と正六角形の面の中心から頂点までの距離と辺までの距離を計算し、
-        globe_shape_data['constants'] に格納する関数
-
-        Args:
-            globe_shape_data (dict): globe_shape_data 辞書
+        地球の半径と、各多角形の面の中心から頂点/辺までの距離を計算する汎用関数
         """
-        # face_data['faces'][0] (pentagon) の vertices3d を使用
-        pentagon_vertices = projection_data['vertices3d'][0]
-        pentagon_center = projection_data['center3d'][0]
+        unique_ns = sorted(list(set(len(f) for f in self.faces.values())))
+        radii_map = {}
+        earth_radius = 0.0
 
-        # face_data['faces'][12] (hexagon) の vertices3d を使用
-        hexagon_vertices = projection_data['vertices3d'][12]
-        hexagon_center = projection_data['center3d'][12]
-
-        # 地球の半径（切頂二十面体の中心から頂点までの距離を計算）
-        earth_radius = np.linalg.norm(
-            np.array([
-                pentagon_vertices[list(pentagon_vertices.keys())[0]]['x'] ,
-                pentagon_vertices[list(pentagon_vertices.keys())[0]]['y'] ,
-                pentagon_vertices[list(pentagon_vertices.keys())[0]]['z']
-            ])
-        )
-
-        # 正五角形の面の中心から頂点までの距離を計算
-        face_radius_pentagon = np.linalg.norm(
-            np.array([
-                pentagon_vertices[list(pentagon_vertices.keys())[0]]['x'], pentagon_vertices[list(pentagon_vertices.keys())[0]]['y'], pentagon_vertices[list(pentagon_vertices.keys())[0]]['z']])
-                - np.array([pentagon_center['x'], pentagon_center['y'], pentagon_center['z']]))
-
-        # 正六角形の面の中心から頂点までの距離を計算
-        face_radius_hexagon = np.linalg.norm(
-            np.array([
-                hexagon_vertices[list(hexagon_vertices.keys())[0]]['x'],hexagon_vertices[list(hexagon_vertices.keys())[0]]['y'],hexagon_vertices[list(hexagon_vertices.keys())[0]]['z']])
-                - np.array([hexagon_center['x'], hexagon_center['y'], hexagon_center['z']
-            ])
-        )
-
-        # 頂点の座標を numpy 配列に変換
-        vertex_coords = np.array([[
-            pentagon_vertices[v_index]['x'] , 
-            pentagon_vertices[v_index]['y'] ,
-            pentagon_vertices[v_index]['z'] ,
-        ] for v_index in pentagon_vertices])
-        center_coord = np.array([
-            pentagon_center['x'] , 
-            pentagon_center['y'] ,
-            pentagon_center['z'] ,
-        ])
-
-        # 中心から辺までの距離を計算 (辺のベクトルを利用)
-        side_vector = vertex_coords[1] - vertex_coords[0]  # 辺のベクトル
-        distance_side5 = np.linalg.norm(vertex_coords[0] - center_coord + 0.5 * side_vector)  # 修正
-
-        # 頂点の座標を numpy 配列に変換
-        vertex_coords = np.array([[
-            hexagon_vertices[v_index]['x'], 
-            hexagon_vertices[v_index]['y'],
-            hexagon_vertices[v_index]['z'],
-            ] for v_index in hexagon_vertices])
-        center_coord = np.array([hexagon_center['x'], hexagon_center['y'], hexagon_center['z']])
-
-        # 中心から辺までの距離を計算 (辺のベクトルを利用)
-        side_vector = vertex_coords[1] - vertex_coords[0]  # 辺のベクトル
-        distance_side6 = np.linalg.norm(vertex_coords[0] - center_coord + 0.5 * side_vector) # 修正
+        for n in unique_ns:
+            # その頂点数を持つ最初の面を探す
+            face_idx = next(i for i, f in self.faces.items() if len(f) == n)
+            v_dict = projection_data[face_idx]['vertices3d']
+            c_dict = projection_data[face_idx]['center3d']
+            
+            keys = list(v_dict.keys())
+            v0 = np.array([v_dict[keys[0]]['x'], v_dict[keys[0]]['y'], v_dict[keys[0]]['z']])
+            v1 = np.array([v_dict[keys[1]]['x'], v_dict[keys[1]]['y'], v_dict[keys[1]]['z']])
+            center = np.array([c_dict['x'], c_dict['y'], c_dict['z']])
+            
+            outer = np.linalg.norm(v0 - center)
+            inner = np.linalg.norm((v0 + v1)/2.0 - center)
+            radii_map[n] = {'inner': inner, 'outer': outer}
+            
+            # 地球半径は最大の頂点距離とする
+            earth_radius = max(earth_radius, np.linalg.norm(v0))
 
         constants = {
-            "earth_radius": self.set_near_zero_to_zero(earth_radius),  # 地球(儀)の半径
-            "inner_radius_pentagon": self.set_near_zero_to_zero(distance_side5),  # 正五角形の面の中心から辺までの距離（旧: distance_side5)
-            "inner_radius_hexagon":  self.set_near_zero_to_zero(distance_side6),  # 正六角形の面の中心から辺までの距離（旧: distance_side6)
-            "outer_radius_pentagon": self.set_near_zero_to_zero(face_radius_pentagon),  # 正五角形の面の中心から頂点までの距離(旧: face_)
-            "outer_radius_hexagon":  self.set_near_zero_to_zero(face_radius_hexagon)  # 正六角形の面の中心から頂点までの距離(旧: face_)
+            "earth_radius": self.set_near_zero_to_zero(earth_radius),
+            "radii_map": radii_map
         }
+        
+        # 旧互換性のためのフォールバック
+        if 5 in radii_map:
+            constants["inner_radius_pentagon"] = self.set_near_zero_to_zero(radii_map[5]['inner'])
+            constants["outer_radius_pentagon"] = self.set_near_zero_to_zero(radii_map[5]['outer'])
+        if 6 in radii_map:
+            constants["inner_radius_hexagon"] = self.set_near_zero_to_zero(radii_map[6]['inner'])
+            constants["outer_radius_hexagon"] = self.set_near_zero_to_zero(radii_map[6]['outer'])
+        
+        # 5や6がない場合、最初の値をデフォルトとする（エラー回避）
+        first_n = unique_ns[0]
+        constants.setdefault("inner_radius_pentagon", radii_map[first_n]['inner'])
+        constants.setdefault("outer_radius_pentagon", radii_map[first_n]['outer'])
+        constants.setdefault("inner_radius_hexagon", radii_map[first_n]['inner'])
+        constants.setdefault("outer_radius_hexagon", radii_map[first_n]['outer'])
 
         return constants
 

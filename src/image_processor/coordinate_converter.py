@@ -3,6 +3,7 @@
 '''
 import numpy as np
 
+
 def lonlat2spherical(longitude, latitude):
     '''
     経度、緯度を球面座標に変換する関数
@@ -57,7 +58,7 @@ def lonlat2dymax(globe_shape_data, longitude, latitude):
         tuple: Dymaxion投影座標(x, y)
     """
     # 必要なデータを用意する
-    face_data = globe_shape_data['projection_data'].values()
+    face_data = globe_shape_data.projection_data.values()
     plane_equation = [_["plane_equation"] for _ in face_data]
     planar_normal_vectors = [[_['a'], _['b'], _['c']] for _ in plane_equation]
     plane_equations_d = [_['d'] for _ in plane_equation]
@@ -65,7 +66,7 @@ def lonlat2dymax(globe_shape_data, longitude, latitude):
     translation_vectors = [_["translation_vector"] for _ in face_data]
 
     theta, phi = lonlat2spherical(longitude, latitude)
-    x, y, z = spherical2cartesian(globe_shape_data['constants']['earth_radius'], theta, phi)
+    x, y, z = spherical2cartesian(globe_shape_data.constants['earth_radius'], theta, phi)
     point = [x, y, z]
     face_distances = [0] * 32  # face_distances を初期化
     for k in range(32):

@@ -1,0 +1,300 @@
+import os
+import numpy as np
+from PIL import Image
+
+import src.image_processor.image_preparator as image_processor
+from src.projection.projector import DymaxionProjector
+from src.projection.vector_star_projector import VectorStarProjector
+from src.utils.star_loader import get_hip_lookup_table, load_constellation_lines, load_hipparcos_stars
+from src.utils.star_mapper import generate_equirectangular_star_map
+from src.utils.star_presets import get_preset
+
+# 新規追加コンポーネント
+from src.projection.connection_graph_service import ConnectionGraphService
+from src.projection.transformation_service import TransformationService
+from src.projection.face_arrangement import arrange_faces_generalized, calculate_y_limits_generalized
+
+# Global caches for star data
+_star_cache = None
+_lookup_cache = None
+_const_cache = None
+
+class PipelineRunner:
+    def __init__(self):
+        self.star_map_cache_dir = ".cache/star_maps"
+        os.makedirs(self.star_map_cache_dir, exist_ok=True)
+
+    def _ensure_star_cache(self):
+        global _star_cache, _lookup_cache, _const_cache
+        if _star_cache is None:
+            stars_path = './input/hip_main.dat'
+            const_path = './input/constellationship.fab'
+            _star_cache = load_hipparcos_stars(stars_path, mag_limit=6.5)
+            _lookup_cache = get_hip_lookup_table(stars_path)
+            _const_cache = load_constellation_lines(const_path, _lookup_cache)
+        return {
+            'stars': _star_cache,
+            'lookup': _lookup_cache,
+            'const_lines': _const_cache
+        }
+
+    def run(self, params):
+        """
+        Unified projection pipeline.
+        """
+        shape = params.get('shape', 'truncated_icosahedron')
+        scale = params.get('scale', 300)
+        speedup = params.get('speedup', 1)
+        output_path = params.get('output', './output/output.png')
+        progress_cb = params.get('progress_callback')
+
+        def report_progress(pct: int, msg: str):
+            if callable(progress_cb):
+                try:
+                    progress_cb(pct, msg)
+                except Exception:
+                    pass
+
+        report_progress(5, "形状データを読み込み中...")
+        
+        offset_lat = params.get('offset_lat', 0.0)
+        offset_lon = params.get('offset_lon', 0.0)
+        flip_vertical = params.get('flip_vertical', False)
+        
+        method = params.get('method', 'canonical')
+        # 配置アルゴリズム3種 (random_walk / bfs / canonical) への統一に伴い、
+        # ペパクラ制限は method == 'canonical' のときのみ有効化する
+        papercraft = (method == 'canonical') if params.get('papercraft') is None else bool(params.get('papercraft'))
+        
+        # 1. Load shape data using ConnectionGraphService (JSON loaded)
+        graph = ConnectionGraphService.get_or_create_graph(shape)
+        
+        import pickle
+        cache_dir = ".cache"
+        os.makedirs(cache_dir, exist_ok=True)
+        gore_suffix = "_gores_12" if shape == 'gores' else ""
+        pc_suffix = "_pc" if papercraft else ""
+        cache_file = os.path.join(cache_dir, f"cache_dev_{shape}_{method}{gore_suffix}{pc_suffix}.pkl")
+        
+        expected_faces = 12 if shape == 'gores' else len(graph.faces)
+        cache_valid = False
+        if os.path.exists(cache_file):
+            try:
+                with open(cache_file, 'rb') as f:
+                    cache_data = pickle.load(f)
+                    development_data = cache_data['development_data']
+                    transformations = cache_data['transformations']
+                if len(development_data) == expected_faces and len(transformations) == expected_faces:
+                    cache_valid = True
+                else:
+                    print(
+                        f"[Cache] Invalid face count in {cache_file}: "
+                        f"got {len(development_data)}/{expected_faces}. Rebuilding...",
+                        flush=True,
+                    )
+            except Exception as e:
+                print(f"[Cache] Failed to load {cache_file}: {e}. Rebuilding...", flush=True)
+
+        if not cache_valid:
+            report_progress(12, "展開レイアウトを計算中...")
+            if shape == 'gores':
+                from src.shape_generator.gore_generator import GoreShapeData
+                globe_shape_data = GoreShapeData()
+                development_data = globe_shape_data.generate_gores(segments=12)
+            else:
+                avg_r = np.mean([
+                    np.linalg.norm(np.mean([graph.vertices[v] for v in face], axis=0))
+                    for face in graph.faces.values()
+                ])
+                y_limits = calculate_y_limits_generalized(avg_r)
+                
+                inner_radii = {}
+                for face_id, face in graph.faces.items():
+                    n = len(face)
+                    if n not in inner_radii:
+                        pts = [graph.vertices[v] for v in face]
+                        center = np.mean(pts, axis=0)
+                        face_radius = np.linalg.norm(pts[0] - center)
+                        inner_radii[n] = face_radius * np.cos(np.pi / n)
+                        
+                development_data = arrange_faces_generalized(
+                    graph,
+                    method=method,
+                    y_limits=y_limits,
+                    papercraft=papercraft,
+                    inner_radii=inner_radii
+                )
+                
+            transformations = TransformationService.calculate_face_transformations(graph, development_data)
+            
+            with open(cache_file, 'wb') as f:
+                pickle.dump({'transformations': transformations, 'development_data': development_data}, f)
+
+        class DummyGlobe: pass
+        globe_shape_data = DummyGlobe()
+        globe_shape_data.projection_data = {f: {'vertices2d': {}} for f in development_data.keys()}
+        for face_index, face_info in development_data.items():
+            for v_idx, vx, vy in face_info['coordinates']:
+                globe_shape_data.projection_data[face_index]['vertices2d'][v_idx] = {'x': vx, 'y': vy, 'z': 0.0}
+
+        # ── 1. プラネタリウム（星図）モード：直接ベクタ投影 ──
+        is_star_chart = params.get('star_chart', False)
+        grid_enabled = params.get('add_grid', False)
+        decorate_sheet = params.get('decorate_sheet', True)
+        sheet_title = params.get('sheet_title', '')
+
+        if is_star_chart:
+            report_progress(20, "星表データを準備中...")
+            cache_data = self._ensure_star_cache()
+            preset_name = params.get('preset')
+            active_preset = get_preset(preset_name) if preset_name else None
+
+            vec_options = {
+                'output_image_path': output_path,
+                'offset_lat': offset_lat,
+                'offset_lon': offset_lon,
+                'mag_limit': params.get('mag_limit', 2.5),
+                'show_names': params.get('show_names', False),
+                'show_constellation_names': params.get('show_constellation_names', False),
+                'name_limit': params.get('name_limit', 2.0),
+                'only_preset': params.get('only_preset', False),
+                'highlight_stars': active_preset['stars'] if active_preset else [],
+                'filter_constellations': active_preset['constellations'] if active_preset and 'constellations' in active_preset else None,
+                'preset_label': active_preset['label'] if active_preset else '',
+                'add_grid': grid_enabled,
+                'lat_interval': params.get('lat_interval', 10),
+                'lon_interval': params.get('lon_interval', 15),
+                'quality': params.get('quality', 'medium'),
+                'scale': scale,
+                'method': method,
+                'draw_border': params.get('border_width', 3) > 0,
+                'border_width': params.get('border_width', 3),
+                'draw_tabs': not params.get('no_tabs', False),
+                'tab_width_ratio': params.get('tab_width', 0.15) if shape != 'gores' else 0.05,
+                'flip_vertical': flip_vertical,
+                'decorate_sheet': decorate_sheet,
+                'sheet_title': sheet_title,
+                'progress_callback': progress_cb,
+            }
+            vec_projector = VectorStarProjector(transformations, development_data, shape=shape)
+            vec_projector.project(cache_data['stars'], cache_data['const_lines'], vec_options)
+            report_progress(100, "生成完了")
+            return output_path
+
+        # ── 2. 地球儀（地図画像）モード：ラスタ・バックワード投影 ──
+        report_progress(20, "地図画像を準備中...")
+        input_im = self.get_base_map_only(params, apply_rotation=False)
+
+        # ロドリゲス回転の計算 (TransformationService利用)
+        direct_rot_matrix = TransformationService.calculate_rodrigues_rotation(
+            development_data, transformations, offset_lat, offset_lon
+        )
+
+        # ── 2. グリッド描画（回転前） ──
+        image_processing_data = image_processor.prepare_image_processing(
+            globe_shape_data, "", output_path, scale, speedup,
+            add_grid=grid_enabled, 
+            lat_interval=params.get('lat_interval', 10), 
+            lon_interval=params.get('lon_interval', 15),
+            input_image=input_im,
+            development_data=development_data
+        )
+        
+        image_processing_data.update({
+            'draw_border': params.get('border_width', 3) > 0,
+            'border_width': params.get('border_width', 3),
+            'draw_tabs': not params.get('no_tabs', False),
+            'tab_width_ratio': params.get('tab_width', 0.15) if shape != 'gores' else 0.05,
+            'direct_rot_matrix': direct_rot_matrix,
+            'flip_vertical': flip_vertical,
+            'rotate_pole_lat': None,
+            'rotate_pole_lon': None,
+            'star_chart': is_star_chart,
+            'decorate_sheet': decorate_sheet,
+            'sheet_title': sheet_title,
+            'shape': shape,
+            'method': method,
+            'offset_lat': offset_lat,
+            'offset_lon': offset_lon,
+            'lat_interval': params.get('lat_interval', 10),
+            'lon_interval': params.get('lon_interval', 15),
+            'progress_callback': progress_cb,
+        })
+
+        projector = DymaxionProjector(transformations, 1.0)
+        projector.project(image_processing_data['im'], image_processing_data, development_data)
+        report_progress(100, "生成完了")
+        return output_path
+
+    def get_base_map_only(self, params, apply_rotation=True):
+        is_star_chart = params.get('star_chart', False)
+        input_im = params.get('input_image_object')
+        w = params.get('star_res_width', 2000)
+        h = params.get('star_res_height', 1000)
+        offset_lat = params.get('offset_lat', 0.0)
+        offset_lon = params.get('offset_lon', 0.0)
+        preset_name = params.get('preset')
+
+        if is_star_chart:
+            if input_im is None:
+                input_image_path = params.get('input')
+                if input_image_path and os.path.exists(input_image_path):
+                    input_im = Image.open(input_image_path).convert('RGB')
+
+            from src.utils.star_mapper import generate_vector_star_preview
+            cache_data = self._ensure_star_cache()
+            from src.utils.star_presets import get_preset
+            active_preset = get_preset(preset_name) if preset_name else None
+            
+            vec_options = {
+                'offset_lat': offset_lat if apply_rotation else 0.0,
+                'offset_lon': offset_lon if apply_rotation else 0.0,
+                'mag_limit': params.get('mag_limit', 1.5),
+                'show_names': params.get('show_names', False),
+                'show_constellation_names': params.get('show_constellation_names', False),
+                'only_preset': params.get('only_preset', False),
+                'name_limit': params.get('name_limit', 1.5),
+                'add_grid': params.get('add_grid', False),
+                'lat_interval': params.get('lat_interval', 10),
+                'lon_interval': params.get('lon_interval', 15),
+                'highlight_stars': active_preset['stars'] if active_preset else [],
+                'filter_constellations': active_preset['constellations'] if active_preset and 'constellations' in active_preset else None,
+                'background_image': input_im,
+                'star_chart': True
+            }
+            input_im = generate_vector_star_preview(cache_data['stars'], cache_data['const_lines'], vec_options, width=w, height=h)
+            
+        else:
+            if input_im is None:
+                input_image_path = params.get('input')
+                if input_image_path and os.path.exists(input_image_path):
+                    input_im = Image.open(input_image_path).convert('RGB')
+                else:
+                    default_path = './input/publicdomainq-0021614hdq.jpg.pagespeed.ce.9U8YWjFlYY.jpg'
+                    if os.path.exists(default_path):
+                        input_im = Image.open(default_path).convert('RGB')
+                    else:
+                        raise FileNotFoundError(f"Input image not found: {input_image_path}")
+            
+            if apply_rotation and (offset_lat != 0 or offset_lon != 0):
+                from src.utils.star_mapper import rotate_equirectangular_image
+                input_im = rotate_equirectangular_image(input_im, offset_lat, offset_lon)
+            
+        return input_im
+
+    def pregenerate_presets(self):
+        global _star_cache, _lookup_cache, _const_cache
+        self._ensure_star_cache()
+        
+        print("--- Pre-generating Global Star Maps (2D Base Only) ---")
+        mags = [2.5, 4.0, 6.0]
+        for m in mags:
+            key = f"starmap_global_mag{m}_2000x1000.png"
+            path = os.path.join(self.star_map_cache_dir, key)
+            if not os.path.exists(path):
+                print(f"Pre-generating: {key}")
+                filtered = [s for s in _star_cache if s['mag'] <= m]
+                options = {'star_chart': True, 'show_names': False}
+                from src.utils.star_mapper import generate_equirectangular_star_map
+                im = generate_equirectangular_star_map(filtered, _const_cache, options, width=2000, height=1000)
+                im.save(path)

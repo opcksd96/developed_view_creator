@@ -2,9 +2,9 @@
 このファイルには、主に外部ファイルの書き込みと読み込みを行う関数群が入っています。
 
 '''
-import os
 import csv
 import json
+import os
 import pickle
 
 
@@ -20,7 +20,7 @@ def load_data_from_pickle(file_name, use_google_drive=True):
         object: ロードされたデータ。
     """
     if use_google_drive:
-        from google.colab import drive # type: ignore
+        from google.colab import drive  # type: ignore
         try:  # すでにマウントされている場合はスキップ
             drive.mount('/content/drive', force_remount=False)
         except ValueError:
@@ -48,7 +48,7 @@ def save_data_to_pickle(data, file_name, use_google_drive=True):
         use_google_drive (bool, optional): Google Driveを使用するかどうか。Defaults to True.
     """
     if use_google_drive:
-        from google.colab import drive # type: ignore
+        from google.colab import drive  # type: ignore
         try:  # すでにマウントされている場合はスキップ
             drive.mount('/content/drive', force_remount=False)
         except ValueError:
@@ -78,7 +78,7 @@ def load_data_from_csv(file_name, use_google_drive=True):
                         エラーが発生した場合はNoneを返す。
     """
     if use_google_drive:
-        from google.colab import drive # type: ignore
+        from google.colab import drive  # type: ignore
         try:  # すでにマウントされている場合はスキップ
             drive.mount('/content/drive', force_remount=False)
         except ValueError:
@@ -111,7 +111,7 @@ def save_data_to_csv(data, file_name, fieldnames=None, use_google_drive=True):
         use_google_drive (bool, optional): Google Driveを使用するかどうか。Defaults to True.
     """
     if use_google_drive:
-        from google.colab import drive # type: ignore
+        from google.colab import drive  # type: ignore
         try:  # すでにマウントされている場合はスキップ
             drive.mount('/content/drive', force_remount=False)
         except ValueError:
@@ -150,7 +150,7 @@ def load_data_from_json(file_name, use_google_drive=True):
                 エラーが発生した場合はNoneを返す。
     """
     if use_google_drive:
-        from google.colab import drive # type: ignore
+        from google.colab import drive  # type: ignore
         try:  # すでにマウントされている場合はスキップ
             drive.mount('/content/drive', force_remount=False)
         except ValueError:
@@ -184,7 +184,7 @@ def save_data_to_json(data, file_name, use_google_drive=True):
         use_google_drive (bool, optional): Google Driveを使用するかどうか。Defaults to True.
     """
     if use_google_drive:
-        from google.colab import drive # type: ignore
+        from google.colab import drive  # type: ignore
         try:  # すでにマウントされている場合はスキップ
             drive.mount('/content/drive', force_remount=False)
         except ValueError:
@@ -199,4 +199,3 @@ def save_data_to_json(data, file_name, use_google_drive=True):
         print(f"{file_name} にデータを保存しました。")
     except Exception as e:
         print(f"Error: データの保存に失敗しました - {e}")
-

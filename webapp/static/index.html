@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>HISTORICA - The Map Unfolder</title>
+    <link rel="stylesheet" href="/static/style.css?v=1.5.0">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;800&family=Outfit:wght@300;400;700&display=swap" rel="stylesheet">
+</head>
+<body>
+    <header>
+        <div class="logo">
+            <span class="logo-text">HISTORICA</span>
+            <span class="logo-subtext">The Map Unfolder</span>
+        </div>
+    </header>
+
+    <!-- ===== PANEL 1: Preview Panel ===== -->
+    <section class="panel" id="panel-preview">
+        <div class="panel-controls">
+
+            <!-- 入力形式 -->
+            <section class="config-section">
+                <h3><span class="icon">🌍</span> 入力形式</h3>
+                <div class="input-toggle">
+                    <button id="type-globe" class="toggle-btn active" onclick="setInputType('globe')">地球儀</button>
+                    <button id="type-stars" class="toggle-btn" onclick="setInputType('stars')">プラネタリウム</button>
+                </div>
+
+                <div id="globe-options" class="sub-options">
+                    <label for="image-upload">地図画像 (JPG/PNG)</label>
+                    <input type="file" id="image-upload" accept="image/*">
+                    <p class="help-text">※未選択時はデフォルトの世界地図を使用します</p>
+                </div>
+
+                <div id="stars-options" class="sub-options hidden">
+                    <label for="preset-select">プリセット</label>
+                    <select id="preset-select">
+                        <option value="">カスタム (全天)</option>
+                    </select>
+                    <p id="preset-desc" class="help-text hidden"></p>
+
+                    <label for="mag-limit">恒星等級制限</label>
+                    <input type="range" id="mag-limit" min="1.0" max="6.0" step="0.5" value="2.5">
+                    <div class="value-display"><span id="mag-value">2.5</span>等星まで</div>
+
+                    <div class="checkbox-group">
+                        <input type="checkbox" id="show-names" checked>
+                        <label for="show-names">恒星名を表示</label>
+                    </div>
+                    <div class="checkbox-group">
+                        <input type="checkbox" id="show-constellation-names" checked>
+                        <label for="show-constellation-names">星座名を表示</label>
+                    </div>
+                    <div class="checkbox-group">
+                        <input type="checkbox" id="only-preset">
+                        <label for="only-preset">プリセットのみ描画</label>
+                    </div>
+
+                    <label for="quality-select">描画品質</label>
+                    <select id="quality-select">
+                        <option value="preview">プレビュー (500x250)</option>
+                        <option value="low">低画質 (1000x500)</option>
+                        <option value="medium" selected>標準 (2000x1000)</option>
+                        <option value="high">高画質 (4000x2000)</option>
+                    </select>
+                </div>
+            </section>
+
+            <!-- 位置微調整 -->
+            <section class="config-section">
+                <h3><span class="icon">🎯</span> 位置微調整 (Alignment)</h3>
+                <label for="offset-lon">中心経度 (ΔLon)</label>
+                <input type="range" id="offset-lon" min="-180" max="180" step="1" value="0">
+                <div class="value-display"><span id="lon-offset-val">0</span>°</div>
+
+                <label for="offset-lat">中心緯度 (ΔLat)</label>
+                <input type="range" id="offset-lat" min="-90" max="90" step="1" value="0">
+                <div class="value-display"><span id="lat-offset-val">0</span>°</div>
+            </section>
+
+            <!-- グリッド設定 -->
+            <section class="config-section">
+                <h3><span class="icon">🌐</span> グリッド</h3>
+                <div class="checkbox-group">
+                    <input type="checkbox" id="add-grid">
+                    <label for="add-grid">緯経線を表示</label>
+                </div>
+                <div class="grid-intervals hidden" id="grid-intervals">
+                    <div class="input-row">
+                        <label>緯度間隔:</label>
+                        <input type="number" id="lat-interval" value="10" class="small-input">
+                        <label>経度間隔:</label>
+                        <input type="number" id="lon-interval" value="15" class="small-input">
+                    </div>
+                </div>
+            </section>
+
+            <a href="#panel-decode" class="scroll-btn">▼ 投影設定へ</a>
+        </div>
+
+        <div class="panel-view">
+            <div class="preview-label">正距円筒図法プレビュー (Base Map)</div>
+            <div class="base-map-card glass">
+                <img id="base-map-preview" src="" alt="Base Map Preview">
+                <div id="base-map-loading" class="mini-spinner hidden"></div>
+            </div>
+            <p class="help-text panel-hint">スライダーを動かすと、この画像の中心が投影の中心になります</p>
+        </div>
+    </section>
+
+    <!-- ===== PANEL 2: Decode Panel ===== -->
+    <section class="panel" id="panel-decode">
+        <div class="panel-controls">
+
+            <!-- プロジェクション -->
+            <section class="config-section">
+                <h3><span class="icon">📐</span> プロジェクション</h3>
+                <label for="shape-select">幾何学形状</label>
+                <select id="shape-select" onchange="onShapeChange()">
+                    <option value="truncated_icosahedron" selected>切頂二十面体 (サッカーボール)</option>
+                    <option value="gores">舟型円錐投影 (Gores)</option>
+                    <option value="tetrahedron">正四面体</option>
+                    <option value="cube">正六面体 (Cube)</option>
+                    <option value="parallelepiped">直方体 (Parallelepiped)</option>
+                    <option value="octahedron">正八面体</option>
+                    <option value="dodecahedron">正十二面体</option>
+                    <option value="icosahedron">正二十面体 (Dymaxion)</option>
+                </select>
+
+                <div id="method-options">
+                    <label for="method-select">配置アルゴリズム</label>
+                    <select id="method-select">
+                        <option value="canonical" selected>ペパクラ制限 (基本形)</option>
+                        <option value="bfs">幅優先探索 (BFS)</option>
+                        <option value="random_walk">完全ランダム (ランダムウォーク)</option>
+                    </select>
+                </div>
+            </section>
+
+            <!-- 詳細設定 -->
+            <section class="config-section">
+                <h3><span class="icon">🔍</span> 詳細設定</h3>
+                <label for="scale-input">詳細度 (精密さ)</label>
+                <input type="number" id="scale-input" value="300" min="100" max="1000" step="50">
+                <p class="help-text">※値が小さいほど精密になりますが、計算時間がかかります</p>
+
+                <label for="speedup-input">高速化 (スキップ)</label>
+                <input type="number" id="speedup-input" value="0" min="0" max="10">
+                <p class="help-text">※1以上の値を設定すると計算を間引いて高速化します</p>
+
+                <div class="checkbox-group" style="margin-top: 12px;">
+                    <input type="checkbox" id="flip-vertical">
+                    <label for="flip-vertical">🔃 天地（上下）反転</label>
+                </div>
+                <p class="help-text">※展開図の天地を上下逆にして出力します</p>
+
+                <div class="checkbox-group" style="margin-top: 10px;">
+                    <input type="checkbox" id="decorate-sheet" checked>
+                    <label for="decorate-sheet">🗺️ シート装飾 (タイトル・縮尺・凡例)</label>
+                </div>
+                <div id="sheet-title-group">
+                    <label for="sheet-title">シートタイトル (任意)</label>
+                    <input type="text" id="sheet-title" placeholder="空欄時は自動生成">
+                </div>
+            </section>
+
+            <button id="run-btn" class="primary-btn">🚀 展開図を作成</button>
+            <a href="#panel-preview" class="scroll-btn secondary">▲ プレビューへ戻る</a>
+        </div>
+
+        <div class="panel-view">
+            <div class="preview-label">展開図出力結果 (Final Output)</div>
+            <div class="preview-card glass">
+                <div id="loading-overlay" class="hidden">
+                    <div class="spinner"></div>
+                    <p id="loading-text">展開図を生成中...</p>
+                    <div class="progress-wrapper">
+                        <div class="progress-track">
+                            <div id="progress-bar-fill" class="progress-fill" style="width: 0%;"></div>
+                        </div>
+                        <span id="progress-percent" class="progress-percent">0%</span>
+                    </div>
+                </div>
+                <div id="empty-state">
+                    <p>パラメータを設定して「展開図を作成」を押してください</p>
+                </div>
+                <img id="result-image" class="hidden">
+            </div>
+            <div class="actions-bar hidden" id="actions-bar">
+                <button id="btn-download-jpg" class="secondary-btn" onclick="downloadImage('jpg')">JPGを保存</button>
+                <button id="btn-download-pdf" class="secondary-btn" onclick="downloadImage('pdf')">PDFを保存 (A4横)</button>
+            </div>
+        </div>
+    </section>
+
+    <script src="/static/script.js?v=1.5.0"></script>
+</body>
+</html>

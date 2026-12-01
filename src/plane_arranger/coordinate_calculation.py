@@ -3,6 +3,7 @@
 '''
 import numpy as np
 
+
 def calculate_coordinates(face_data, rotation_angle=np.pi/3):  # デフォルトの回転角度を設定
     """
     頂点列の座標を決定する関数
@@ -12,7 +13,6 @@ def calculate_coordinates(face_data, rotation_angle=np.pi/3):  # デフォルト
     Returns:
         座標が更新された面データ
     """
-    print("calculate_coordinates 関数を実行します")
 
     center = face_data['center']
     # print(f"center: {center}")
