@@ -275,8 +275,8 @@ def project(
         'offset_lon': offset_lon,
         'offset_lat': offset_lat,
         'flip_vertical': flip_vertical,
-        'stars_path': './input/hip_main.dat',
-        'const_path': './input/constellationship.fab'
+        'stars_path': './data/stars/hip_main.dat',
+        'const_path': './data/stars/constellationship.fab'
     }
 
     # 即座にジョブIDを返し、バックグラウンドスレッドで投影処理を実行

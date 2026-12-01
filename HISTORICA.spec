@@ -1,7 +1,7 @@
 # -*- mode: python ; coding: utf-8 -*-
 from PyInstaller.utils.hooks import collect_all
 
-datas = [('webapp/static', 'webapp/static'), ('data', 'data'), ('input/hip_main.dat', 'input'), ('input/constellationship.fab', 'input'), ('input/publicdomainq-0021614hdq.jpg.pagespeed.ce.9U8YWjFlYY.jpg', 'input')]
+datas = [('webapp/static', 'webapp/static'), ('data', 'data'), ('input/publicdomainq-0021614hdq.jpg.pagespeed.ce.9U8YWjFlYY.jpg', 'input')]
 binaries = []
 hiddenimports = []
 tmp_ret = collect_all('uvicorn')

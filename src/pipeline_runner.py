@@ -27,8 +27,8 @@ class PipelineRunner:
     def _ensure_star_cache(self):
         global _star_cache, _lookup_cache, _const_cache
         if _star_cache is None:
-            stars_path = './input/hip_main.dat'
-            const_path = './input/constellationship.fab'
+            stars_path = './data/stars/hip_main.dat'
+            const_path = './data/stars/constellationship.fab'
             _star_cache = load_hipparcos_stars(stars_path, mag_limit=6.5)
             _lookup_cache = get_hip_lookup_table(stars_path)
             _const_cache = load_constellation_lines(const_path, _lookup_cache)

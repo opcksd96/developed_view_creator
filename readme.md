@@ -42,8 +42,9 @@ developed_view_creator/
 ├── requirements.txt         # 基本依存パッケージ
 ├── pyproject.toml           # Ruff 等のプロジェクト設定
 ├── data/
-│   └── geometry/            # 各立体形状の頂点・面定義 JSON（8形状）
-├── input/                   # ローカル専用入力アセット（Git 管理外）
+│   ├── geometry/            # 各立体形状の頂点・面定義 JSON（8形状）
+│   └── stars/               # 星表・星座線マスターデータ（Git 管理外）
+├── input/                   # デフォルト地図画像等のローカル入力アセット（Git 管理外）
 ├── scripts/
 │   └── extract_geometry.py  # 形状データ JSON 生成スクリプト
 ├── src/
@@ -73,11 +74,11 @@ pip install -r requirements.txt
 pip install fastapi uvicorn python-multipart pillow
 ```
 
-### 2. ローカル入力データ（`input/`）
-大容量データおよびライセンス付きアセットは Git 管理外のため、アプリ実行前に `input/` ディレクトリへ以下を配置してください。
+### 2. ローカル専用データ（`data/stars/`, `input/`）
+大容量データおよび外部配布アセットは Git 管理外のため、アプリ実行前に以下を配置してください。
 
-- `input/hip_main.dat` — Hipparcos 恒星カタログ（プラネタリウムモードで使用）
-- `input/constellationship.fab` — 星座線定義データ（プラネタリウムモードで使用）
+- `data/stars/hip_main.dat` — Hipparcos 恒星カタログ（プラネタリウムモードで使用）
+- `data/stars/constellationship.fab` — 星座線定義データ（プラネタリウムモードで使用）
 - `input/publicdomainq-0021614hdq.jpg.pagespeed.ce.9U8YWjFlYY.jpg` — デフォルト世界地図画像（地球儀モードで未アップロード時に使用）
 
 ---
