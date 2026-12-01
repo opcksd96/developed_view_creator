@@ -175,3 +175,17 @@ pyinstaller HISTORICA.spec
 ```bash
 pytest
 ```
+
+---
+
+## ライセンス
+
+本ソフトウェアのコードは [MIT License](LICENSE) のもとで公開しています。
+
+### データ出典
+
+- **恒星カタログ** — Credit: ESA
+  ESA, 1997, *The Hipparcos and Tycho Catalogues*, ESA SP-1200。
+  同カタログは [CC BY-NC 3.0 IGO](https://creativecommons.org/licenses/by-nc/3.0/igo/) のもとで提供されており、本プロジェクトでは非商用目的で利用しています（商用利用には ESA の許諾が必要です）。`data/stars/hip_main.dat` は同カタログを本プロジェクト用に変換したものです。
+- **星座線データ**（`data/stars/constellationship.fab`）— 本プロジェクトで作成したオリジナルデータです（コードと同じく MIT ライセンス）。
+- **デフォルト世界地図画像**（`input/`）— 外部素材を使用しています。各配布元の条件に従ってください。
