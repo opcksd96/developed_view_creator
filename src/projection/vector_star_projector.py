@@ -376,6 +376,88 @@ class VectorStarProjector:
             flush=True,
         )
 
+        def canvas2d_to_pixel(v):
+            px = (v[0] - plot_cx) * px_scale + dymax_xsize / 2.0
+            if flip_vertical:
+                py = dymax_ysize / 2.0 + (v[1] - plot_cy) * px_scale
+            else:
+                py = dymax_ysize / 2.0 - (v[1] - plot_cy) * px_scale
+            return int(round(px)), int(round(py))
+
+        # ── 0. 辺の集計と、のりしろ（背面レイヤー）＋投影面マスクの描画 ──
+        edge_counts_2d = {}
+        edge_groups_3d = {}
+        if (draw_border or draw_tabs) and self.development_data:
+            def get_2d_key(v1, v2):
+                p1 = (round(v1[0], 6), round(v1[1], 6))
+                p2 = (round(v2[0], 6), round(v2[1], 6))
+                return tuple(sorted((p1, p2)))
+
+            for face_id, face_info in self.development_data.items():
+                coords = face_info["coordinates"]
+                c_canvas = np.array(self._to_canvas_2d(face_info["center"][0], face_info["center"][1]))
+                n = len(coords)
+                for i in range(n):
+                    v1_id, v1_x, v1_y = coords[i][0], coords[i][1], coords[i][2]
+                    v2_id, v2_x, v2_y = coords[(i + 1) % n][0], coords[(i + 1) % n][1], coords[(i + 1) % n][2]
+                    v1_c = self._to_canvas_2d(v1_x, v1_y)
+                    v2_c = self._to_canvas_2d(v2_x, v2_y)
+                    key_2d = get_2d_key(v1_c, v2_c)
+                    edge_counts_2d[key_2d] = edge_counts_2d.get(key_2d, 0) + 1
+                    key_3d = tuple(sorted((int(v1_id), int(v2_id))))
+                    edge_groups_3d.setdefault(key_3d, []).append({
+                        "face_id": face_id,
+                        "face_info": face_info,
+                        "v1_c": v1_c,
+                        "v2_c": v2_c,
+                        "center_c": c_canvas,
+                        "key_2d": key_2d,
+                    })
+
+        if draw_tabs and self.development_data:
+            drawn_tabs_3d = set()
+            for key_3d, occurrences in edge_groups_3d.items():
+                for occ in occurrences:
+                    if edge_counts_2d[occ["key_2d"]] == 1 and key_3d not in drawn_tabs_3d:
+                        v1 = np.array(occ["v1_c"], dtype=float)
+                        v2 = np.array(occ["v2_c"], dtype=float)
+                        finfo = occ["face_info"]
+                        if finfo.get("type") == "gore-segment":
+                            mid_x = (v1[0] + v2[0]) / 2.0
+                            layout_center_x = finfo.get("layout_center_lon", 0) * finfo.get("scale_fact", 1.0)
+                            if mid_x < layout_center_x:
+                                continue
+
+                        drawn_tabs_3d.add(key_3d)
+                        vec = v2 - v1
+                        vec_len = np.linalg.norm(vec)
+                        if vec_len < 1e-8:
+                            continue
+                        vec_unit = vec / vec_len
+                        mid = (v1 + v2) / 2.0
+                        out_dir = mid - occ["center_c"]
+                        normal = np.array([-vec_unit[1], vec_unit[0]])
+                        if np.dot(normal, out_dir) < 0:
+                            normal = -normal
+                        tab_h = vec_len * tab_width_ratio
+                        tab_taper = tab_h * 0.5
+                        t1 = v1 + normal * tab_h + vec_unit * tab_taper
+                        t2 = v2 + normal * tab_h - vec_unit * tab_taper
+                        p1_pix = canvas2d_to_pixel(v1)
+                        p2_pix = canvas2d_to_pixel(v2)
+                        t1_pix = canvas2d_to_pixel(t1)
+                        t2_pix = canvas2d_to_pixel(t2)
+                        draw.polygon([p1_pix, t1_pix, t2_pix, p2_pix], fill=tab_color, outline=border_color)
+
+            # 投影面を背景色で塗りつぶし、他面に食い込んだのりしろを投影面の背面側へ隠す
+            for face_info in self.development_data.values():
+                face_pix = [
+                    canvas2d_to_pixel(self._to_canvas_2d(c[1], c[2]))
+                    for c in face_info["coordinates"]
+                ]
+                if len(face_pix) >= 3:
+                    draw.polygon(face_pix, fill=bg_color)
+
         # ── 1. 大円／曲線描画ヘルパ（面の境界で自動クリップ＆二分探索補間） ──
         def draw_3d_polyline(vecs_3d: list[np.ndarray], color: tuple, width: int):
             if len(vecs_3d) < 2:
@@ -461,98 +543,28 @@ class VectorStarProjector:
                         vecs.append(p / norm)
                 draw_3d_polyline(vecs, const_color, line_w)
 
-        # ── 4. 切り取り線 ＆ のりしろ描画 ──
-        if (draw_border or draw_tabs) and self.development_data:
-            edge_counts_2d = {}
-            edge_groups_3d = {}
-
-            def get_2d_key(v1, v2):
-                p1 = (round(v1[0], 6), round(v1[1], 6))
-                p2 = (round(v2[0], 6), round(v2[1], 6))
-                return tuple(sorted((p1, p2)))
-
-            for face_id, face_info in self.development_data.items():
-                coords = face_info["coordinates"]
-                c_canvas = np.array(self._to_canvas_2d(face_info["center"][0], face_info["center"][1]))
-                n = len(coords)
-                for i in range(n):
-                    v1_id, v1_x, v1_y = coords[i][0], coords[i][1], coords[i][2]
-                    v2_id, v2_x, v2_y = coords[(i + 1) % n][0], coords[(i + 1) % n][1], coords[(i + 1) % n][2]
-                    v1_c = self._to_canvas_2d(v1_x, v1_y)
-                    v2_c = self._to_canvas_2d(v2_x, v2_y)
-                    key_2d = get_2d_key(v1_c, v2_c)
-                    edge_counts_2d[key_2d] = edge_counts_2d.get(key_2d, 0) + 1
-                    key_3d = tuple(sorted((int(v1_id), int(v2_id))))
-                    edge_groups_3d.setdefault(key_3d, []).append({
-                        "face_id": face_id,
-                        "face_info": face_info,
-                        "v1_c": v1_c,
-                        "v2_c": v2_c,
-                        "center_c": c_canvas,
-                        "key_2d": key_2d,
-                    })
-
-            def canvas2d_to_pixel(v):
-                px = (v[0] - plot_cx) * px_scale + dymax_xsize / 2.0
-                if flip_vertical:
-                    py = dymax_ysize / 2.0 + (v[1] - plot_cy) * px_scale
-                else:
-                    py = dymax_ysize / 2.0 - (v[1] - plot_cy) * px_scale
-                return int(round(px)), int(round(py))
-
-            drawn_tabs_3d = set()
+        # ── 4. 折り目 ＆ 外周の切り取り線描画（前面レイヤー） ──
+        if draw_border and self.development_data:
             scaled_border_w = max(1, int(round(border_width * res_factor * 0.7)))
             fold_color = (180, 180, 180)
             drawn_fold_edges = set()
 
             # 折り目（内部辺）を薄い線で描画しておくと組み立てやすい
-            if draw_border:
-                for occ_list in edge_groups_3d.values():
-                    for occ in occ_list:
-                        if edge_counts_2d[occ["key_2d"]] >= 2 and occ["key_2d"] not in drawn_fold_edges:
-                            drawn_fold_edges.add(occ["key_2d"])
-                            p1_pix = canvas2d_to_pixel(occ["v1_c"])
-                            p2_pix = canvas2d_to_pixel(occ["v2_c"])
-                            draw.line([p1_pix, p2_pix], fill=fold_color, width=max(1, scaled_border_w // 2))
+            for occ_list in edge_groups_3d.values():
+                for occ in occ_list:
+                    if edge_counts_2d[occ["key_2d"]] >= 2 and occ["key_2d"] not in drawn_fold_edges:
+                        drawn_fold_edges.add(occ["key_2d"])
+                        p1_pix = canvas2d_to_pixel(occ["v1_c"])
+                        p2_pix = canvas2d_to_pixel(occ["v2_c"])
+                        draw.line([p1_pix, p2_pix], fill=fold_color, width=max(1, scaled_border_w // 2))
 
-            # 外周の切り取り線 ＆ のりしろ
-            for key_3d, occurrences in edge_groups_3d.items():
+            # 外周の切り取り線
+            for occurrences in edge_groups_3d.values():
                 for occ in occurrences:
                     if edge_counts_2d[occ["key_2d"]] == 1:
-                        v1 = np.array(occ["v1_c"], dtype=float)
-                        v2 = np.array(occ["v2_c"], dtype=float)
-                        p1_pix = canvas2d_to_pixel(v1)
-                        p2_pix = canvas2d_to_pixel(v2)
-
-                        if draw_border:
-                            draw.line([p1_pix, p2_pix], fill=border_color, width=scaled_border_w)
-
-                        if draw_tabs and key_3d not in drawn_tabs_3d:
-                            finfo = occ["face_info"]
-                            if finfo.get("type") == "gore-segment":
-                                mid_x = (v1[0] + v2[0]) / 2.0
-                                layout_center_x = finfo.get("layout_center_lon", 0) * finfo.get("scale_fact", 1.0)
-                                if mid_x < layout_center_x:
-                                    continue
-
-                            drawn_tabs_3d.add(key_3d)
-                            vec = v2 - v1
-                            vec_len = np.linalg.norm(vec)
-                            if vec_len < 1e-8:
-                                continue
-                            vec_unit = vec / vec_len
-                            mid = (v1 + v2) / 2.0
-                            out_dir = mid - occ["center_c"]
-                            normal = np.array([-vec_unit[1], vec_unit[0]])
-                            if np.dot(normal, out_dir) < 0:
-                                normal = -normal
-                            tab_h = vec_len * tab_width_ratio
-                            tab_taper = tab_h * 0.5
-                            t1 = v1 + normal * tab_h + vec_unit * tab_taper
-                            t2 = v2 + normal * tab_h - vec_unit * tab_taper
-                            t1_pix = canvas2d_to_pixel(t1)
-                            t2_pix = canvas2d_to_pixel(t2)
-                            draw.polygon([p1_pix, t1_pix, t2_pix, p2_pix], fill=tab_color, outline=border_color)
+                        p1_pix = canvas2d_to_pixel(occ["v1_c"])
+                        p2_pix = canvas2d_to_pixel(occ["v2_c"])
+                        draw.line([p1_pix, p2_pix], fill=border_color, width=scaled_border_w)
 
         # ── 5. 恒星の直接ベクタ描画（完全な正円） ──
         report(60, "恒星を投影・描画中...")

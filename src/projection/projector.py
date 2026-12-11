@@ -66,10 +66,12 @@ class DymaxionProjector:
         bg_color = options.get('bg_color', (255, 255, 255))
         bg_rgb = bg_color[:3]
 
-        # 出力バッファを背景色で初期化 (RGBA)
-        output_image = np.zeros((dymax_ysize, dymax_xsize, 4), dtype=np.uint8)
-        output_image[:, :, :3] = bg_rgb
-        output_image[:, :, 3] = 255
+        draw_border = options.get('draw_border', True)
+        border_width = options.get('border_width', 2)
+        border_color = options.get('border_color', (0, 0, 0, 255))
+        draw_tabs = options.get('draw_tabs', False)
+        tab_width_ratio = options.get('tab_width_ratio', 0.15)
+        tab_color = (200, 200, 200, 255)
 
         input_array = np.array(im.convert('RGB'))
 
@@ -82,6 +84,84 @@ class DymaxionProjector:
         plane_x = ((xv - dymax_xsize / 2) / dymax_xsize) * plot_size_x + plot_area_center_x
         # Y軸は数学的に正方向（上向き正）
         plane_y = ((dymax_ysize / 2 - yv) / dymax_ysize) * plot_size_y + plot_area_center_y
+
+        def plane_to_pixel(v):
+            px = int((v[0] - plot_area_center_x) * scale + dymax_xsize / 2)
+            py = int(dymax_ysize / 2 - (v[1] - plot_area_center_y) * scale)
+            return px, py
+
+        # 辺の解析（のりしろを投影面の背面側へ、境界線を前面側へ描画するために事前集計）
+        edge_counts_2d = {}
+        edge_groups_3d = {}
+        if (draw_border or draw_tabs) and development_data:
+            def get_2d_key(v1, v2):
+                v1 = (round(v1[0], 6), round(v1[1], 6))
+                v2 = (round(v2[0], 6), round(v2[1], 6))
+                return tuple(sorted((v1, v2)))
+
+            for face_id, face_info in development_data.items():
+                coords = face_info['coordinates']
+                center_2d = np.array(face_info['center'])
+                n = len(coords)
+                for i in range(n):
+                    v1_id, v1_x, v1_y = coords[i][0], coords[i][1], coords[i][2]
+                    v2_id, v2_x, v2_y = coords[(i + 1) % n][0], coords[(i + 1) % n][1], coords[(i + 1) % n][2]
+                    v1_2d, v2_2d = (v1_x, v1_y), (v2_x, v2_y)
+                    key_2d = get_2d_key(v1_2d, v2_2d)
+                    edge_counts_2d[key_2d] = edge_counts_2d.get(key_2d, 0) + 1
+                    key_3d = tuple(sorted((int(v1_id), int(v2_id))))
+                    if key_3d not in edge_groups_3d:
+                        edge_groups_3d[key_3d] = []
+                    edge_groups_3d[key_3d].append({
+                        'face_id': face_id,
+                        'face_info': face_info,
+                        'v1_2d': v1_2d,
+                        'v2_2d': v2_2d,
+                        'center_2d': center_2d,
+                        'key_2d': key_2d
+                    })
+
+        # 出力バッファを背景色で初期化 (RGBA) し、のりしろを投影面の背面レイヤーへ先に描画
+        base_im = Image.new('RGBA', (dymax_xsize, dymax_ysize), (*bg_rgb, 255))
+        if draw_tabs and development_data:
+            tab_draw = ImageDraw.Draw(base_im)
+            drawn_tabs_3d = set()
+            for key_3d, occurrences in edge_groups_3d.items():
+                for occ in occurrences:
+                    if edge_counts_2d[occ['key_2d']] == 1 and key_3d not in drawn_tabs_3d:
+                        finfo = occ['face_info']
+                        v1 = np.array(occ['v1_2d'])
+                        v2 = np.array(occ['v2_2d'])
+
+                        # 舟型（gore-segment）の場合、片側（右側）にだけ描画して重なりを防ぐ
+                        if finfo.get('type') == 'gore-segment':
+                            mid_x = (v1[0] + v2[0]) / 2
+                            layout_center_x = finfo.get('layout_center_lon', 0) * finfo.get('scale_fact', 1.0)
+                            if mid_x < layout_center_x:
+                                continue
+
+                        drawn_tabs_3d.add(key_3d)
+                        vec = v2 - v1
+                        vec_len = np.linalg.norm(vec)
+                        if vec_len < 1e-8:
+                            continue
+                        vec_unit = vec / vec_len
+                        mid = (v1 + v2) / 2
+                        out_dir = mid - occ['center_2d']
+                        normal = np.array([-vec_unit[1], vec_unit[0]])
+                        if np.dot(normal, out_dir) < 0:
+                            normal = -normal
+                        tab_h = vec_len * tab_width_ratio
+                        tab_taper = tab_h * 0.5
+                        t1 = v1 + normal * tab_h + vec_unit * tab_taper
+                        t2 = v2 + normal * tab_h - vec_unit * tab_taper
+                        p1_pix = plane_to_pixel(v1)
+                        p2_pix = plane_to_pixel(v2)
+                        t1_pix = plane_to_pixel(t1)
+                        t2_pix = plane_to_pixel(t2)
+                        tab_draw.polygon([p1_pix, t1_pix, t2_pix, p2_pix], fill=tab_color, outline=border_color)
+
+        output_image = np.array(base_im)
 
         print("投影計算を開始します (ベクトル化)...", flush=True)
         progress_cb = options.get('progress_callback')
@@ -153,93 +233,19 @@ class DymaxionProjector:
             output_image[mask, :3] = colors
             output_image[mask, 3] = 255
 
-        print("\n計算完了。境界線と「のりしろ」を描画しています...", flush=True)
-        report(82, "境界線とのりしろを描画中...")
+        print("\n計算完了。境界線を描画しています...", flush=True)
+        report(82, "境界線を描画中...")
 
         final_im = Image.fromarray(output_image)
         draw = ImageDraw.Draw(final_im)
 
-        draw_border = options.get('draw_border', True)
-        border_width = options.get('border_width', 2)
-        border_color = options.get('border_color', (0, 0, 0, 255))
-        draw_tabs = options.get('draw_tabs', False)
-        tab_width_ratio = options.get('tab_width_ratio', 0.15)
-        tab_color = (200, 200, 200, 255)
-
-        if (draw_border or draw_tabs) and development_data:
-            edge_counts_2d = {}
-            edge_groups_3d = {}
-
-            def get_2d_key(v1, v2):
-                v1 = (round(v1[0], 6), round(v1[1], 6))
-                v2 = (round(v2[0], 6), round(v2[1], 6))
-                return tuple(sorted((v1, v2)))
-
-            for face_id, face_info in development_data.items():
-                coords = face_info['coordinates']
-                center_2d = np.array(face_info['center'])
-                n = len(coords)
-                for i in range(n):
-                    v1_id, v1_x, v1_y = coords[i][0], coords[i][1], coords[i][2]
-                    v2_id, v2_x, v2_y = coords[(i + 1) % n][0], coords[(i + 1) % n][1], coords[(i + 1) % n][2]
-                    v1_2d, v2_2d = (v1_x, v1_y), (v2_x, v2_y)
-                    key_2d = get_2d_key(v1_2d, v2_2d)
-                    edge_counts_2d[key_2d] = edge_counts_2d.get(key_2d, 0) + 1
-                    key_3d = tuple(sorted((int(v1_id), int(v2_id))))
-                    if key_3d not in edge_groups_3d:
-                        edge_groups_3d[key_3d] = []
-                    edge_groups_3d[key_3d].append({
-                        'face_id': face_id,
-                        'v1_2d': v1_2d,
-                        'v2_2d': v2_2d,
-                        'center_2d': center_2d,
-                        'key_2d': key_2d
-                    })
-
-            drawn_tabs_3d = set()
-
-            def plane_to_pixel(v):
-                px = int((v[0] - plot_area_center_x) * scale + dymax_xsize / 2)
-                py = int(dymax_ysize / 2 - (v[1] - plot_area_center_y) * scale)
-                return px, py
-
-            for key_3d, occurrences in edge_groups_3d.items():
+        if draw_border and development_data:
+            for occurrences in edge_groups_3d.values():
                 for occ in occurrences:
                     if edge_counts_2d[occ['key_2d']] == 1:
-                        v1 = np.array(occ['v1_2d'])
-                        v2 = np.array(occ['v2_2d'])
-                        p1_pix = plane_to_pixel(v1)
-                        p2_pix = plane_to_pixel(v2)
-
-                        if draw_border:
-                            draw.line([p1_pix, p2_pix], fill=border_color, width=border_width)
-
-                        if draw_tabs and key_3d not in drawn_tabs_3d:
-                            # 舟型（gore-segment）の場合、片側（右側）にだけ描画して重なりを防ぐ
-                            if face_info.get('type') == 'gore-segment':
-                                mid_x = (v1[0] + v2[0]) / 2
-                                layout_center_x = face_info.get('layout_center_lon', 0) * face_info.get('scale_fact', 1.0)
-                                if mid_x < layout_center_x:
-                                    continue
-
-                            drawn_tabs_3d.add(key_3d)
-                            vec = v2 - v1
-                            vec_len = np.linalg.norm(vec)
-                            if vec_len < 1e-8:
-                                continue
-                            vec_unit = vec / vec_len
-                            mid = (v1 + v2) / 2
-                            out_dir = mid - occ['center_2d']
-                            normal = np.array([-vec_unit[1], vec_unit[0]])
-                            if np.dot(normal, out_dir) < 0:
-                                normal = -normal
-                            tab_h = vec_len * tab_width_ratio
-                            tab_taper = tab_h * 0.5
-                            t1 = v1 + normal * tab_h + vec_unit * tab_taper
-                            t2 = v2 + normal * tab_h - vec_unit * tab_taper
-                            t1_pix = plane_to_pixel(t1)
-                            t2_pix = plane_to_pixel(t2)
-                            draw.polygon([p1_pix, t1_pix, t2_pix, p2_pix], fill=tab_color, outline=border_color)
+                        p1_pix = plane_to_pixel(occ['v1_2d'])
+                        p2_pix = plane_to_pixel(occ['v2_2d'])
+                        draw.line([p1_pix, p2_pix], fill=border_color, width=border_width)
 
         # 天地（上下）反転オプションの適用
         if options.get('flip_vertical', False):
