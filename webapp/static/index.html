@@ -147,6 +147,22 @@
                 <input type="number" id="target-diameter" value="10" min="1" max="200" step="0.5">
                 <p class="help-text" id="edge-length-readout">辺長: -</p>
                 <p class="help-text">※外接球（頂点を通る球）の直径基準。A4フィット印刷時の完成球径はシート左下に印字されるので、目標に合わせる場合はその比率で拡大・縮小印刷してください</p>
+
+                <label>用紙分割 (PDF)</label>
+                <div style="display: flex; gap: 8px; align-items: center;">
+                    <select id="split-cols" style="flex: 1;">
+                        <option value="1" selected>横 1分割</option>
+                        <option value="2">横 2分割</option>
+                        <option value="3">横 3分割</option>
+                    </select>
+                    <span>×</span>
+                    <select id="split-rows" style="flex: 1;">
+                        <option value="1" selected>縦 1分割</option>
+                        <option value="2">縦 2分割</option>
+                        <option value="3">縦 3分割</option>
+                    </select>
+                </div>
+                <p class="help-text">※PDFダウンロード時に展開図を等分して複数ページに割り付けます（重なり10mm・切り取り線・位置合わせマーク付き）。貼り合わせると大きな地球儀になります</p>
             </section>
 
             <!-- 詳細設定 -->

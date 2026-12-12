@@ -329,6 +329,8 @@ async function runProjection() {
         formData.append('scale', getVal('scale-input'));
         formData.append('speedup', getVal('speedup-input'));
         formData.append('input_type', currentInputType);
+        formData.append('split_cols', getVal('split-cols'));
+        formData.append('split_rows', getVal('split-rows'));
         
         if (currentInputType === 'globe') {
             console.log("Mode: Globe");

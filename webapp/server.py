@@ -27,7 +27,7 @@ from PIL import Image
 
 from src.pipeline_runner import PipelineRunner
 from src.image_processor.mollweide import convert_file_inplace as _convert_mollweide_inplace
-from src.utils.pdf_exporter import build_a4_landscape_pdf_bytes
+from src.utils.pdf_exporter import build_a4_landscape_pdf_bytes, build_tiled_pdf_bytes
 from src.utils.star_presets import list_presets_detailed
 
 app = FastAPI(title="HISTORICA - The Map Unfolder")
@@ -135,6 +135,8 @@ def _run_projection_job(job_id: str, params: dict, output_filename: str):
                 "input_type": "stars" if params["star_chart"] else "globe",
                 "sheet_title": params.get("sheet_title", ""),
                 "preset": params.get("preset") or "",
+                "split_cols": params.get("split_cols", 1),
+                "split_rows": params.get("split_rows", 1),
             },
             "finished_at": time.time(),
         }
@@ -212,7 +214,13 @@ def download_job_output(
             pdf_title = (meta.get("sheet_title") or "").strip() or (
                 f"HISTORICA - {raw_shape}" if raw_shape else "HISTORICA - The Map Unfolder"
             )
-            pdf_bytes = build_a4_landscape_pdf_bytes(master_path, title=pdf_title)
+            split_cols = max(1, min(4, int(meta.get("split_cols") or 1)))
+            split_rows = max(1, min(4, int(meta.get("split_rows") or 1)))
+            if split_cols > 1 or split_rows > 1:
+                pdf_bytes = build_tiled_pdf_bytes(
+                    master_path, title=pdf_title, cols=split_cols, rows=split_rows)
+            else:
+                pdf_bytes = build_a4_landscape_pdf_bytes(master_path, title=pdf_title)
             return Response(content=pdf_bytes, media_type="application/pdf", headers=headers)
 
         if fmt == "jpg":
@@ -255,6 +263,8 @@ def project(
     papercraft: Optional[bool] = Form(None),
     decorate_sheet: bool = Form(True),
     sheet_title: str = Form(""),
+    split_cols: int = Form(1),
+    split_rows: int = Form(1),
     offset_lon: float = Form(0.0),
     offset_lat: float = Form(0.0),
     flip_vertical: bool = Form(False),
@@ -309,6 +319,8 @@ def project(
         'papercraft': (method == 'canonical') if papercraft is None else papercraft,
         'decorate_sheet': decorate_sheet,
         'sheet_title': sheet_title,
+        'split_cols': max(1, min(4, split_cols)),
+        'split_rows': max(1, min(4, split_rows)),
         'lat_interval': lat_interval,
         'lon_interval': lon_interval,
         'quality': quality,
