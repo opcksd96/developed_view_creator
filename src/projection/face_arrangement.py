@@ -189,7 +189,10 @@ def arrange_faces_generalized(graph, method='random_walk', max_iterations=2000, 
                         if success and not _check_overlap(nf, development_data):
                             development_data[nb] = nf
                             visited_faces.add(nb)
-        
+
+        # 南北の向きの正規化: このペパクラフローは切頂二十面体の基本形に当たるため、
+        # 他の基本形（正二十面体・正八面体）と同様に「北が上」に揃える
+        _normalize_north_up(graph, development_data)
         return development_data
 
     # --- 通常の探索 (全多面体対応 / papercraft時はコンパクトな配置を優先選択) ---
