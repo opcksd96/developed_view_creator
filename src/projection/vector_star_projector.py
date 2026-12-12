@@ -440,7 +440,12 @@ class VectorStarProjector:
                         if np.dot(normal, out_dir) < 0:
                             normal = -normal
                         tab_h = vec_len * tab_width_ratio
-                        tab_taper = tab_h * 0.5
+                        if finfo.get("type") == "gore-segment":
+                            # 舟型はセグメント辺が短く辺長比例ではのりしろが
+                            # 潰れてしまうため、舟型の幅を基準にする
+                            gore_xs = [c[1] for c in finfo["coordinates"]]
+                            tab_h = max(tab_h, (max(gore_xs) - min(gore_xs)) * 0.25)
+                        tab_taper = min(tab_h * 0.5, vec_len * 0.45)
                         t1 = v1 + normal * tab_h + vec_unit * tab_taper
                         t2 = v2 + normal * tab_h - vec_unit * tab_taper
                         p1_pix = canvas2d_to_pixel(v1)
