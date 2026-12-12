@@ -7,6 +7,8 @@ document.addEventListener('DOMContentLoaded', () => {
     fetchPresets();
     
     document.getElementById('run-btn').addEventListener('click', runProjection);
+    document.getElementById('target-diameter').addEventListener('input', updateTargetSize);
+    updateTargetSize();
     document.getElementById('mag-limit').addEventListener('input', (e) => {
         document.getElementById('mag-value').innerText = `${e.target.value}`;
         debouncedUpdatePreview();
@@ -194,13 +196,41 @@ function setInputType(type) {
 function onShapeChange() {
     const shape = document.getElementById('shape-select').value;
     const methodSelect = document.getElementById('method-select');
-    
+
     if (shape === 'gores') {
         methodSelect.value = 'bfs';
         methodSelect.disabled = true;
     } else {
         methodSelect.disabled = false;
     }
+    updateTargetSize();
+}
+
+// 辺長 = 係数 × 目標直径（外接球直径基準。ジオメトリ実測値: 外接球半径R=1の辺長/2）
+const EDGE_COEFF = {
+    tetrahedron: [0.816497],
+    cube: [0.577350],
+    parallelepiped: [0.371391, 0.557086, 0.742782],
+    octahedron: [0.707107],
+    dodecahedron: [0.356822],
+    icosahedron: [0.525731],
+    truncated_icosahedron: [0.201774],
+    gores: [Math.PI / 12],  // 舟型1枚の赤道幅
+};
+
+function updateTargetSize() {
+    const readout = document.getElementById('edge-length-readout');
+    if (!readout) return;
+    const shape = document.getElementById('shape-select').value;
+    const d = parseFloat(document.getElementById('target-diameter').value);
+    const coeffs = EDGE_COEFF[shape];
+    if (!coeffs || !(d > 0)) {
+        readout.textContent = '辺長: -';
+        return;
+    }
+    const label = shape === 'gores' ? '舟型1枚の赤道幅' : '辺長';
+    const parts = coeffs.map(c => `約 ${(c * d).toFixed(2)} cm`);
+    readout.textContent = `${label}: ${parts.join(' / ')}`;
 }
 
 function updateProgressUI(percent, message) {
