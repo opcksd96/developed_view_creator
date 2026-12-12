@@ -372,6 +372,144 @@ def build_tiled_pdf_bytes(
     return buf.getvalue()
 
 
+def build_sheet_pdf_bytes(
+    sheets: list,
+    title: str = "HISTORICA - The Map Unfolder",
+    cols: int = 1,
+    rows: int = 1,
+) -> bytes:
+    """
+    面グループごとに分割レンダリングされたシート画像群を、A4複数ページPDFに
+    割り付けて返す（面同士の接合部で分割する分割印刷用）。
+
+    sheets: [{'path': 画像パス, 'col': int, 'row': int, 'px_per_unit': float}, ...]
+    全シート共通の印刷スケール (mm/単位) を使い、最も大きいシートが A4 有効領域に
+    収まる倍率で印刷する。用紙の向きはシートのアスペクトで自動選択。
+    """
+    prepared = []
+    for sf in sheets:
+        im = _prepare_rgb_image(sf["path"])
+        px_per_unit = float(sf.get("px_per_unit") or 0.0)
+        if px_per_unit <= 0:
+            px_per_unit = float(im.size[0])
+        prepared.append({
+            "im": im,
+            "col": int(sf.get("col", 0)),
+            "row": int(sf.get("row", 0)),
+            "unit_w": im.size[0] / px_per_unit,
+            "unit_h": im.size[1] / px_per_unit,
+        })
+    if not prepared:
+        raise ValueError("no sheets to export")
+    prepared.sort(key=lambda s: (s["row"], s["col"]))
+
+    # 全シート共通スケール (mm/単位): 各シートがA4有効領域に収まる最大値の最小
+    mm_per_unit = None
+    for s in prepared:
+        landscape = s["unit_w"] >= s["unit_h"]
+        s["landscape"] = landscape
+        pw = A4_PRINTABLE_WIDTH_MM if landscape else A4_PRINTABLE_HEIGHT_MM
+        ph = A4_PRINTABLE_HEIGHT_MM if landscape else A4_PRINTABLE_WIDTH_MM
+        fit = min(pw / s["unit_w"], ph / s["unit_h"])
+        mm_per_unit = fit if mm_per_unit is None else min(mm_per_unit, fit)
+
+    total_pages = len(prepared)
+    font_id = 3
+    page_ids = [4 + 3 * k for k in range(total_pages)]
+    info_id = 4 + 3 * total_pages
+
+    objects: dict[int, bytes] = {}
+    objects[1] = b"<< /Type /Catalog /Pages 2 0 R >>"
+    kids = " ".join(f"{pid} 0 R" for pid in page_ids)
+    objects[2] = f"<< /Type /Pages /Kids [{kids}] /Count {total_pages} >>".encode("ascii")
+    objects[font_id] = b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"
+
+    for page_no, s in enumerate(prepared, start=1):
+        im = s["im"]
+        width, height = im.size
+        page_w_mm = A4_LANDSCAPE_WIDTH_MM if s["landscape"] else A4_LANDSCAPE_HEIGHT_MM
+        page_h_mm = A4_LANDSCAPE_HEIGHT_MM if s["landscape"] else A4_LANDSCAPE_WIDTH_MM
+        draw_w_mm = s["unit_w"] * mm_per_unit
+        draw_h_mm = s["unit_h"] * mm_per_unit
+        x_mm = (page_w_mm - draw_w_mm) / 2.0
+        y_mm = (page_h_mm - draw_h_mm) / 2.0
+
+        label = (
+            f"HISTORICA  col {s['col'] + 1}/{cols}  row {s['row'] + 1}/{rows}"
+            f"  page {page_no}/{total_pages}"
+        )
+        content_stream = (
+            "q\n"
+            f"{draw_w_mm * MM_TO_PT:.4f} 0 0 {draw_h_mm * MM_TO_PT:.4f} "
+            f"{x_mm * MM_TO_PT:.4f} {y_mm * MM_TO_PT:.4f} cm\n"
+            "/Im0 Do\n"
+            "Q\n"
+            "BT\n"
+            "/F1 8 Tf\n"
+            "0.4 g\n"
+            f"{5.0 * MM_TO_PT:.2f} {(page_h_mm - 4.0) * MM_TO_PT:.2f} Td\n"
+            f"({label}) Tj\n"
+            "ET\n"
+        ).encode("ascii")
+
+        compressed_img = zlib.compress(im.tobytes("raw", "RGB"), level=6)
+        page_id = page_ids[page_no - 1]
+        objects[page_id] = (
+            f"<< /Type /Page /Parent 2 0 R "
+            f"/MediaBox [0 0 {page_w_mm * MM_TO_PT:.4f} {page_h_mm * MM_TO_PT:.4f}] "
+            f"/Resources << /XObject << /Im0 {page_id + 1} 0 R >> "
+            f"/Font << /F1 {font_id} 0 R >> /ProcSet [/PDF /Text /ImageC] >> "
+            f"/Contents {page_id + 2} 0 R >>"
+        ).encode("ascii")
+        objects[page_id + 1] = (
+            f"<< /Type /XObject /Subtype /Image "
+            f"/Width {width} /Height {height} "
+            f"/ColorSpace /DeviceRGB /BitsPerComponent 8 "
+            f"/Filter /FlateDecode /Length {len(compressed_img)} >>\n"
+            f"stream\n"
+        ).encode("ascii") + compressed_img + b"\nendstream"
+        objects[page_id + 2] = (
+            f"<< /Length {len(content_stream)} >>\nstream\n".encode("ascii")
+            + content_stream
+            + b"endstream"
+        )
+
+    now_utc = datetime.datetime.now(datetime.timezone.utc).strftime("D:%Y%m%d%H%M%S+00'00'")
+    safe_title = (title or "HISTORICA - The Map Unfolder").strip()
+    objects[info_id] = (
+        b"<< /Title "
+        + _encode_pdf_text(safe_title)
+        + b" /Creator "
+        + _encode_pdf_text("HISTORICA - The Map Unfolder")
+        + b" /Producer "
+        + _encode_pdf_text("HISTORICA Sheet PDF Exporter")
+        + f" /CreationDate ({now_utc}) /ModDate ({now_utc}) >>".encode("ascii")
+    )
+
+    buf = io.BytesIO()
+    buf.write(b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n")
+    offsets: dict[int, int] = {}
+    for obj_id in sorted(objects):
+        offsets[obj_id] = buf.tell()
+        buf.write(f"{obj_id} 0 obj\n".encode("ascii"))
+        buf.write(objects[obj_id])
+        buf.write(b"\nendobj\n")
+
+    xref_offset = buf.tell()
+    num_entries = info_id + 1
+    buf.write(f"xref\n0 {num_entries}\n".encode("ascii"))
+    buf.write(b"0000000000 65535 f \n")
+    for obj_id in range(1, num_entries):
+        buf.write(f"{offsets[obj_id]:010d} 00000 n \n".encode("ascii"))
+    buf.write(
+        (
+            f"trailer\n<< /Size {num_entries} /Root 1 0 R /Info {info_id} 0 R >>\n"
+            f"startxref\n{xref_offset}\n%%EOF\n"
+        ).encode("ascii")
+    )
+    return buf.getvalue()
+
+
 def save_image_high_quality(im: Image.Image, output_path: str) -> None:
     """
     拡張子に応じた高画質設定で画像を保存する。

@@ -13,6 +13,7 @@ from src.utils.star_presets import get_preset
 from src.projection.connection_graph_service import ConnectionGraphService
 from src.projection.transformation_service import TransformationService
 from src.projection.face_arrangement import arrange_faces_generalized, calculate_y_limits_generalized
+from src.projection.face_partition import partition_faces, group_bbox
 
 # Global caches for star data
 _star_cache = None
@@ -178,6 +179,9 @@ class PipelineRunner:
             }
             vec_projector = VectorStarProjector(transformations, development_data, shape=shape)
             vec_projector.project(cache_data['stars'], cache_data['const_lines'], vec_options)
+            self._render_split_sheets_star(
+                params, vec_options, transformations, development_data, shape,
+                cache_data, output_path, report_progress)
             report_progress(100, "生成完了")
             return output_path
 
@@ -223,8 +227,102 @@ class PipelineRunner:
 
         projector = DymaxionProjector(transformations, 1.0)
         projector.project(image_processing_data['im'], image_processing_data, development_data)
+        self._render_split_sheets_globe(
+            params, image_processing_data, transformations, development_data,
+            output_path, report_progress)
         report_progress(100, "生成完了")
         return output_path
+
+    @staticmethod
+    def _split_grid(params):
+        cols = max(1, min(4, int(params.get('split_cols', 1) or 1)))
+        rows = max(1, min(4, int(params.get('split_rows', 1) or 1)))
+        return cols, rows
+
+    def _render_split_sheets_globe(self, params, image_processing_data,
+                                   transformations, development_data,
+                                   output_path, report_progress):
+        """面グループごとに分割シートをレンダリングする（地球儀モード）。"""
+        cols, rows = self._split_grid(params)
+        if cols == 1 and rows == 1:
+            return
+        groups = partition_faces(development_data, cols, rows)
+        if len(groups) <= 1:
+            return
+        report_progress(97, "分割シートを生成中...")
+        px_per_unit = (image_processing_data['dymax_xsize']
+                       / image_processing_data['plot_size_x'])
+        stem, _ = os.path.splitext(output_path)
+        sheets = []
+        for g in groups:
+            subset = {fid: development_data[fid] for fid in g['face_ids']}
+            sub_trans = {fid: transformations[fid] for fid in g['face_ids']
+                         if fid in transformations}
+            x_min, x_max, y_min, y_max = group_bbox(development_data, g['face_ids'])
+            zoom = 1.1
+            plot_size_x = max((x_max - x_min) * zoom, 1e-6)
+            plot_size_y = max((y_max - y_min) * zoom, 1e-6)
+            sheet_path = f"{stem}_sheet{g['col']}_{g['row']}.png"
+            opts = dict(image_processing_data)
+            opts.update({
+                'output_image_path': sheet_path,
+                'plot_size_x': plot_size_x,
+                'plot_size_y': plot_size_y,
+                'plot_area_center_x': (x_min + x_max) / 2,
+                'plot_area_center_y': (y_min + y_max) / 2,
+                'dymax_xsize': max(50, int(round(plot_size_x * px_per_unit))),
+                'dymax_ysize': max(50, int(round(plot_size_y * px_per_unit))),
+                'decorate_sheet': False,
+                'progress_callback': None,
+            })
+            DymaxionProjector(sub_trans, 1.0).project(
+                image_processing_data['im'], opts, subset)
+            sheets.append({
+                'file': os.path.basename(sheet_path),
+                'col': g['col'], 'row': g['row'],
+                'px_per_unit': px_per_unit,
+            })
+        params['_sheet_files'] = sheets
+
+    def _render_split_sheets_star(self, params, vec_options, transformations,
+                                  development_data, shape, cache_data,
+                                  output_path, report_progress):
+        """面グループごとに分割シートをレンダリングする（星図モード）。"""
+        cols, rows = self._split_grid(params)
+        if cols == 1 and rows == 1:
+            return
+        if shape == 'gores':
+            # 舟型星図はセグメント数が前提のため分割レンダリング不可
+            # （PDF側のグリッド分割にフォールバックする）
+            return
+        groups = partition_faces(development_data, cols, rows)
+        if len(groups) <= 1:
+            return
+        report_progress(97, "分割シートを生成中...")
+        stem, _ = os.path.splitext(output_path)
+        sheets = []
+        for g in groups:
+            subset = {fid: development_data[fid] for fid in g['face_ids']}
+            sheet_path = f"{stem}_sheet{g['col']}_{g['row']}.png"
+            opts = dict(vec_options)
+            opts.update({
+                'output_image_path': sheet_path,
+                'decorate_sheet': False,
+                'progress_callback': None,
+            })
+            VectorStarProjector(transformations, subset, shape=shape).project(
+                cache_data['stars'], cache_data['const_lines'], opts)
+            with Image.open(sheet_path) as im:
+                img_w = im.size[0]
+            x_min, x_max, _y_min, _y_max = group_bbox(development_data, g['face_ids'])
+            # 星図投影器のキャンバスは bbox×1.12（zoom）で決まる
+            px_per_unit = img_w / max((x_max - x_min) * 1.12, 1e-6)
+            sheets.append({
+                'file': os.path.basename(sheet_path),
+                'col': g['col'], 'row': g['row'],
+                'px_per_unit': px_per_unit,
+            })
+        params['_sheet_files'] = sheets
 
     def get_base_map_only(self, params, apply_rotation=True):
         is_star_chart = params.get('star_chart', False)

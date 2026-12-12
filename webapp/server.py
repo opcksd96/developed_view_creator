@@ -27,7 +27,11 @@ from PIL import Image
 
 from src.pipeline_runner import PipelineRunner
 from src.image_processor.mollweide import convert_file_inplace as _convert_mollweide_inplace
-from src.utils.pdf_exporter import build_a4_landscape_pdf_bytes, build_tiled_pdf_bytes
+from src.utils.pdf_exporter import (
+    build_a4_landscape_pdf_bytes,
+    build_sheet_pdf_bytes,
+    build_tiled_pdf_bytes,
+)
 from src.utils.star_presets import list_presets_detailed
 
 app = FastAPI(title="HISTORICA - The Map Unfolder")
@@ -137,6 +141,7 @@ def _run_projection_job(job_id: str, params: dict, output_filename: str):
                 "preset": params.get("preset") or "",
                 "split_cols": params.get("split_cols", 1),
                 "split_rows": params.get("split_rows", 1),
+                "sheet_files": run_params.get("_sheet_files") or [],
             },
             "finished_at": time.time(),
         }
@@ -216,7 +221,24 @@ def download_job_output(
             )
             split_cols = max(1, min(4, int(meta.get("split_cols") or 1)))
             split_rows = max(1, min(4, int(meta.get("split_rows") or 1)))
-            if split_cols > 1 or split_rows > 1:
+            # 面グループ分割シートがあれば接合部で割った複数ページPDFを優先する
+            sheet_files = meta.get("sheet_files") or []
+            sheets = []
+            base_dir = os.path.dirname(master_path)
+            for sf in sheet_files:
+                sheet_path = os.path.join(
+                    base_dir, os.path.basename(str(sf.get("file") or "")))
+                if os.path.exists(sheet_path):
+                    sheets.append({
+                        "path": sheet_path,
+                        "col": sf.get("col", 0),
+                        "row": sf.get("row", 0),
+                        "px_per_unit": float(sf.get("px_per_unit") or 0),
+                    })
+            if sheets:
+                pdf_bytes = build_sheet_pdf_bytes(
+                    sheets, title=pdf_title, cols=split_cols, rows=split_rows)
+            elif split_cols > 1 or split_rows > 1:
                 pdf_bytes = build_tiled_pdf_bytes(
                     master_path, title=pdf_title, cols=split_cols, rows=split_rows)
             else:
