@@ -327,6 +327,7 @@ class VectorStarProjector:
         border_color = options.get("border_color", (0, 0, 0))
         draw_tabs = bool(options.get("draw_tabs", True))
         tab_width_ratio = float(options.get("tab_width_ratio", 0.15 if not self.is_gores else 0.05))
+        suppress_tab_edges = options.get("suppress_tab_edges") or set()
         tab_color = (210, 210, 210)
         bg_color = options.get("bg_color", (255, 255, 255))[:3]
 
@@ -418,7 +419,9 @@ class VectorStarProjector:
             drawn_tabs_3d = set()
             for key_3d, occurrences in edge_groups_3d.items():
                 for occ in occurrences:
-                    if edge_counts_2d[occ["key_2d"]] == 1 and key_3d not in drawn_tabs_3d:
+                    if (edge_counts_2d[occ["key_2d"]] == 1
+                            and key_3d not in drawn_tabs_3d
+                            and key_3d not in suppress_tab_edges):
                         v1 = np.array(occ["v1_c"], dtype=float)
                         v2 = np.array(occ["v2_c"], dtype=float)
                         finfo = occ["face_info"]

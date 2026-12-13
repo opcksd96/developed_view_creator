@@ -234,6 +234,46 @@ class PipelineRunner:
         return output_path
 
     @staticmethod
+    def _tab_suppression_by_group(development_data, groups, mirror_x=False):
+        """分割境界の辺について、のりしろを片側だけに寄せるための抑制集合。
+
+        グループをまたぐ辺は両シートにのりしろが出てしまうため、
+        印刷面で右側にある面ののりしろを残し、反対側を抑制する
+        （左右がほぼ同じ辺は下側を残す）。舟型は既に右側ルールで
+        片側化されているので対象外。
+        """
+        face_group = {}
+        for gi, g in enumerate(groups):
+            for fid in g['face_ids']:
+                face_group[fid] = gi
+        occurrences = {}
+        for fid, finfo in development_data.items():
+            coords = finfo['coordinates']
+            n = len(coords)
+            for i in range(n):
+                c1, c2 = coords[i], coords[(i + 1) % n]
+                key_3d = tuple(sorted((int(c1[0]), int(c2[0]))))
+                occurrences.setdefault(key_3d, []).append((
+                    face_group.get(fid),
+                    (float(c1[1]) + float(c2[1])) / 2,
+                    (float(c1[2]) + float(c2[2])) / 2,
+                    finfo.get('type'),
+                ))
+        sign = -1.0 if mirror_x else 1.0
+        suppress = [set() for _ in groups]
+        for key_3d, occs in occurrences.items():
+            gis = {o[0] for o in occs if o[0] is not None}
+            if len(gis) < 2:
+                continue
+            if any(o[3] == 'gore-segment' for o in occs):
+                continue
+            keeper = max(occs, key=lambda o: (sign * o[1], -o[2]))
+            for o in occs:
+                if o[0] is not None and o[0] != keeper[0]:
+                    suppress[o[0]].add(key_3d)
+        return suppress
+
+    @staticmethod
     def _split_grid(params):
         cols = max(1, min(4, int(params.get('split_cols', 1) or 1)))
         rows = max(1, min(4, int(params.get('split_rows', 1) or 1)))
@@ -253,8 +293,9 @@ class PipelineRunner:
         px_per_unit = (image_processing_data['dymax_xsize']
                        / image_processing_data['plot_size_x'])
         stem, _ = os.path.splitext(output_path)
+        suppress = self._tab_suppression_by_group(development_data, groups)
         sheets = []
-        for g in groups:
+        for gi, g in enumerate(groups):
             subset = {fid: development_data[fid] for fid in g['face_ids']}
             sub_trans = {fid: transformations[fid] for fid in g['face_ids']
                          if fid in transformations}
@@ -274,6 +315,7 @@ class PipelineRunner:
                 'dymax_ysize': max(50, int(round(plot_size_y * px_per_unit))),
                 'decorate_sheet': False,
                 'progress_callback': None,
+                'suppress_tab_edges': suppress[gi],
             })
             DymaxionProjector(sub_trans, 1.0).project(
                 image_processing_data['im'], opts, subset)
@@ -300,8 +342,10 @@ class PipelineRunner:
             return
         report_progress(97, "分割シートを生成中...")
         stem, _ = os.path.splitext(output_path)
+        suppress = self._tab_suppression_by_group(
+            development_data, groups, mirror_x=True)
         sheets = []
-        for g in groups:
+        for gi, g in enumerate(groups):
             subset = {fid: development_data[fid] for fid in g['face_ids']}
             sheet_path = f"{stem}_sheet{g['col']}_{g['row']}.png"
             opts = dict(vec_options)
@@ -309,6 +353,7 @@ class PipelineRunner:
                 'output_image_path': sheet_path,
                 'decorate_sheet': False,
                 'progress_callback': None,
+                'suppress_tab_edges': suppress[gi],
             })
             VectorStarProjector(transformations, subset, shape=shape).project(
                 cache_data['stars'], cache_data['const_lines'], opts)

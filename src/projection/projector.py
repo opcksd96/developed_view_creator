@@ -71,6 +71,7 @@ class DymaxionProjector:
         border_color = options.get('border_color', (0, 0, 0, 255))
         draw_tabs = options.get('draw_tabs', False)
         tab_width_ratio = options.get('tab_width_ratio', 0.15)
+        suppress_tab_edges = options.get('suppress_tab_edges') or set()
         tab_color = (200, 200, 200, 255)
 
         input_array = np.array(im.convert('RGB'))
@@ -128,7 +129,9 @@ class DymaxionProjector:
             drawn_tabs_3d = set()
             for key_3d, occurrences in edge_groups_3d.items():
                 for occ in occurrences:
-                    if edge_counts_2d[occ['key_2d']] == 1 and key_3d not in drawn_tabs_3d:
+                    if (edge_counts_2d[occ['key_2d']] == 1
+                            and key_3d not in drawn_tabs_3d
+                            and key_3d not in suppress_tab_edges):
                         finfo = occ['face_info']
                         v1 = np.array(occ['v1_2d'])
                         v2 = np.array(occ['v2_2d'])
