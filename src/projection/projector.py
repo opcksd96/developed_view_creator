@@ -231,18 +231,45 @@ class DymaxionProjector:
             if not np.any(mask):
                 continue
 
-            # 2D座標 ➔ 3D単位ベクトル（バックワード投影）
-            p2d = np.stack([sub_x, sub_y, np.zeros_like(sub_x)], axis=-1)
-            p3d = (p2d - trans_vector) @ rot_matrix
-            norms = np.linalg.norm(p3d, axis=-1, keepdims=True)
-            p3d_unit = p3d / np.where(norms > 0, norms, 1.0)
+            face_info = development_data[face_id]
+            if face_info.get('type') == 'gore-segment':
+                # 舟型の輪郭は正弦曲線（x ∝ Δlon·cos(lat), y ∝ lat）で
+                # 定義されているため、その逆変換で緯度経度を求める。
+                # 回転行列による近似投影だと輪郭と食い違い、高緯度や
+                # 切開線付近の地形が欠落してしまう。
+                scale_fact = float(face_info.get('scale_fact', 2.0 / 180.0))
+                center_lon = float(face_info.get(
+                    'layout_center_lon', face_info.get('gore_center_lon', 0.0)))
+                lat = np.clip(sub_y / scale_fact, -90.0, 90.0)
+                cos_lat = np.maximum(np.cos(np.radians(lat)), 0.017)
+                d_lon = np.clip(
+                    (sub_x / scale_fact - center_lon) / cos_lat, -20.0, 20.0)
+                lon = center_lon + d_lon
+                direct_rot_matrix = options.get('direct_rot_matrix')
+                if direct_rot_matrix is not None:
+                    lat_r = np.radians(lat)
+                    lon_r = np.radians(lon)
+                    p3d_unit = np.stack([
+                        np.cos(lat_r) * np.cos(lon_r),
+                        np.cos(lat_r) * np.sin(lon_r),
+                        np.sin(lat_r)], axis=-1) @ direct_rot_matrix
+                    lat = np.degrees(np.arcsin(
+                        np.clip(p3d_unit[..., 2], -1.0, 1.0)))
+                    lon = np.degrees(np.arctan2(
+                        p3d_unit[..., 1], p3d_unit[..., 0]))
+            else:
+                # 2D座標 ➔ 3D単位ベクトル（バックワード投影）
+                p2d = np.stack([sub_x, sub_y, np.zeros_like(sub_x)], axis=-1)
+                p3d = (p2d - trans_vector) @ rot_matrix
+                norms = np.linalg.norm(p3d, axis=-1, keepdims=True)
+                p3d_unit = p3d / np.where(norms > 0, norms, 1.0)
 
-            direct_rot_matrix = options.get('direct_rot_matrix')
-            if direct_rot_matrix is not None:
-                p3d_unit = p3d_unit @ direct_rot_matrix
+                direct_rot_matrix = options.get('direct_rot_matrix')
+                if direct_rot_matrix is not None:
+                    p3d_unit = p3d_unit @ direct_rot_matrix
 
-            lat = np.degrees(np.arcsin(np.clip(p3d_unit[..., 2], -1.0, 1.0)))
-            lon = np.degrees(np.arctan2(p3d_unit[..., 1], p3d_unit[..., 0]))
+                lat = np.degrees(np.arcsin(np.clip(p3d_unit[..., 2], -1.0, 1.0)))
+                lon = np.degrees(np.arctan2(p3d_unit[..., 1], p3d_unit[..., 0]))
 
             if projection_type == 'mercator':
                 lat_rad = np.radians(lat)
