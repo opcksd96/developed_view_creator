@@ -74,6 +74,12 @@ class DymaxionProjector:
         suppress_tab_edges = options.get('suppress_tab_edges') or set()
         tab_color = (200, 200, 200, 255)
 
+        # 巨大な入力画像は事前に縮小しておく（サブサンプルの
+        # フットプリントを超えて細部が間引かれるのを防ぐ）
+        if xsize > 8192:
+            im = im.resize((8192, max(1, round(ysize * 8192 / xsize))),
+                           Image.LANCZOS)
+            xsize, ysize = im.size
         input_array = np.array(im.convert('RGB'))
 
         # 出力ピクセル ➔ 2D座標平面マッピング
@@ -205,40 +211,52 @@ class DymaxionProjector:
             if not np.any(mask):
                 continue
 
-            # 2D座標 ➔ 3D単位ベクトル（バックワード投影）
-            p2d_x = plane_x[mask]
-            p2d_y = plane_y[mask]
-            p2d_z = np.zeros_like(p2d_x)
-            p2d_centered = np.stack([p2d_x, p2d_y, p2d_z], axis=-1) - trans_vector
-            p3d = p2d_centered @ rot_matrix
-            norms = np.linalg.norm(p3d, axis=-1, keepdims=True)
-            p3d_unit = p3d / np.where(norms > 0, norms, 1.0)
-
-            # 極回転 (ロドリゲス回転) が指定されている場合、3Dベクトル空間上で回転を適用
+            # アンチエイリアス: 出力ピクセルのフットプリント内を
+            # 3x3サブサンプルして平均する。最近傍1点サンプルだと、
+            # 入力より出力が小さい場合に夜景の光点のような細部が
+            # 間引かれて消えてしまう。
+            pix_dx = plot_size_x / dymax_xsize
+            pix_dy = plot_size_y / dymax_ysize
             direct_rot_matrix = options.get('direct_rot_matrix')
-            if direct_rot_matrix is not None:
-                p3d_unit = p3d_unit @ direct_rot_matrix
+            acc = None
+            for oy in (-1.0 / 3, 0.0, 1.0 / 3):
+                for ox in (-1.0 / 3, 0.0, 1.0 / 3):
+                    # 2D座標 ➔ 3D単位ベクトル（バックワード投影）
+                    p2d_x = plane_x[mask] + ox * pix_dx
+                    p2d_y = plane_y[mask] + oy * pix_dy
+                    p2d_z = np.zeros_like(p2d_x)
+                    p2d_centered = np.stack([p2d_x, p2d_y, p2d_z], axis=-1) - trans_vector
+                    p3d = p2d_centered @ rot_matrix
+                    norms = np.linalg.norm(p3d, axis=-1, keepdims=True)
+                    p3d_unit = p3d / np.where(norms > 0, norms, 1.0)
 
-            # 3D単位ベクトル ➔ lat/lon
-            lat = np.degrees(np.arcsin(np.clip(p3d_unit[:, 2], -1.0, 1.0)))
-            lon = np.degrees(np.arctan2(p3d_unit[:, 1], p3d_unit[:, 0]))
+                    # 極回転 (ロドリゲス回転) が指定されている場合、3Dベクトル空間上で回転を適用
+                    if direct_rot_matrix is not None:
+                        p3d_unit = p3d_unit @ direct_rot_matrix
 
-            if projection_type == 'mercator':
-                lat_rad = np.radians(lat)
-                psi = np.log(np.abs(np.tan(np.pi / 4.0 + lat_rad / 2.0) + 1e-12))
-                psi_max = np.pi * ysize / xsize
-                j_coords = (1.0 - psi / psi_max) * (ysize / 2.0)
-            else:
-                # 正距円筒図法: 北が上 (j=0), 南が下 (j=ysize)
-                j_coords = (90.0 - lat) * (ysize / 180.0)
+                    # 3D単位ベクトル ➔ lat/lon
+                    lat = np.degrees(np.arcsin(np.clip(p3d_unit[:, 2], -1.0, 1.0)))
+                    lon = np.degrees(np.arctan2(p3d_unit[:, 1], p3d_unit[:, 0]))
 
-            i_coords = np.mod((lon + 180.0) * (xsize / 360.0), xsize)
+                    if projection_type == 'mercator':
+                        lat_rad = np.radians(lat)
+                        psi = np.log(np.abs(np.tan(np.pi / 4.0 + lat_rad / 2.0) + 1e-12))
+                        psi_max = np.pi * ysize / xsize
+                        j_coords = (1.0 - psi / psi_max) * (ysize / 2.0)
+                    else:
+                        # 正距円筒図法: 北が上 (j=0), 南が下 (j=ysize)
+                        j_coords = (90.0 - lat) * (ysize / 180.0)
 
-            j_indices = np.clip(j_coords.astype(int), 0, ysize - 1)
-            i_indices = np.clip(i_coords.astype(int), 0, xsize - 1)
+                    i_coords = np.mod((lon + 180.0) * (xsize / 360.0), xsize)
 
-            colors = input_array[j_indices, i_indices]
-            output_image[mask, :3] = colors
+                    j_indices = np.clip(j_coords.astype(int), 0, ysize - 1)
+                    i_indices = np.clip(i_coords.astype(int), 0, xsize - 1)
+
+                    colors = input_array[j_indices, i_indices].astype(np.float32)
+                    acc = colors if acc is None else acc + colors
+
+            output_image[mask, :3] = np.clip(
+                acc / 9.0 + 0.5, 0, 255).astype(np.uint8)
             output_image[mask, 3] = 255
 
         print("\n計算完了。境界線を描画しています...", flush=True)
