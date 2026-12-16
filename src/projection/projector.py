@@ -266,11 +266,25 @@ class DymaxionProjector:
             dj_dx = np.pad(np.diff(j_coords, axis=1), ((0, 0), (0, 1)), mode='edge')
             di_dy = _diff_wrap(i_coords, 0)
             dj_dy = np.pad(np.diff(j_coords, axis=0), ((0, 1), (0, 0)), mode='edge')
-            footprint = np.maximum(
-                np.hypot(di_dx, dj_dx), np.hypot(di_dy, dj_dy))
+
+            # 異方性フィルタリング: フットプリントは圧縮方向にだけ長い
+            # 楕円になる。等方ミップだと短軸方向までぼけて小島が海に
+            # 溶けて消えるため、長軸方向に複数タップを並べて平均し、
+            # ミップレベルは短軸（とタップ間隔）で決める。
+            len_x = np.hypot(di_dx, dj_dx)
+            len_y = np.hypot(di_dy, dj_dy)
+            major_is_x = len_x >= len_y
+            major_len = np.maximum(len_x, len_y)
+            minor_len = np.minimum(len_x, len_y)
+            major_i = np.where(major_is_x, di_dx, di_dy)
+            major_j = np.where(major_is_x, dj_dx, dj_dy)
+            ntaps = np.clip(
+                np.ceil(major_len / np.maximum(minor_len, 1e-6)),
+                1, 8).astype(int)
+            level_fp = np.maximum(minor_len, major_len / ntaps)
             max_level = len(mip_pyramid) - 1
             levels = np.clip(
-                np.round(np.log2(np.maximum(footprint, 1.0))),
+                np.round(np.log2(np.maximum(level_fp, 1.0))),
                 0, max_level).astype(int)
 
             sub_out = output_image[by0:by1, bx0:bx1]
@@ -281,20 +295,31 @@ class DymaxionProjector:
                 mip = mip_pyramid[level]
                 mh, mw = mip.shape[:2]
                 shrink = float(2 ** level)
-                u = i_coords[sel] / shrink - 0.5
-                v = j_coords[sel] / shrink - 0.5
-                u0 = np.floor(u).astype(int)
-                v0 = np.floor(v).astype(int)
-                fu = (u - u0).astype(np.float32)[:, None]
-                fv = (v - v0).astype(np.float32)[:, None]
-                ua, ub = u0 % mw, (u0 + 1) % mw
-                va = np.clip(v0, 0, mh - 1)
-                vb = np.clip(v0 + 1, 0, mh - 1)
-                colors = (
-                    mip[va, ua].astype(np.float32) * (1 - fu) * (1 - fv)
-                    + mip[va, ub].astype(np.float32) * fu * (1 - fv)
-                    + mip[vb, ua].astype(np.float32) * (1 - fu) * fv
-                    + mip[vb, ub].astype(np.float32) * fu * fv)
+                taps = ntaps[sel]
+                step_i = major_i[sel] / taps
+                step_j = major_j[sel] / taps
+                acc = np.zeros((int(sel.sum()), 3), dtype=np.float32)
+                for k in range(8):
+                    active = taps > k
+                    if not np.any(active):
+                        continue
+                    off = k - (taps - 1) / 2.0
+                    u = (i_coords[sel] + off * step_i) / shrink - 0.5
+                    v = (j_coords[sel] + off * step_j) / shrink - 0.5
+                    u0 = np.floor(u).astype(int)
+                    v0 = np.floor(v).astype(int)
+                    fu = (u - u0).astype(np.float32)[:, None]
+                    fv = (v - v0).astype(np.float32)[:, None]
+                    ua, ub = u0 % mw, (u0 + 1) % mw
+                    va = np.clip(v0, 0, mh - 1)
+                    vb = np.clip(v0 + 1, 0, mh - 1)
+                    colors = (
+                        mip[va, ua].astype(np.float32) * (1 - fu) * (1 - fv)
+                        + mip[va, ub].astype(np.float32) * fu * (1 - fv)
+                        + mip[vb, ua].astype(np.float32) * (1 - fu) * fv
+                        + mip[vb, ub].astype(np.float32) * fu * fv)
+                    acc[active] += colors[active]
+                colors = acc / taps[:, None]
                 sub_out[sel, :3] = np.clip(colors + 0.5, 0, 255).astype(np.uint8)
                 sub_out[sel, 3] = 255
 
