@@ -66,7 +66,8 @@ class GoreShapeData(GlobeShapeData):
                 'type': 'gore-segment',
                 'layout_center_lon': layout_center_x, 
                 'gore_center_lon': gore_center_lon,   
-                'scale_fact': scale_fact
+                'scale_fact': scale_fact,
+                'half_lon_span': gore_width / 2.0,
             }
         
         # transformations も計算しておく

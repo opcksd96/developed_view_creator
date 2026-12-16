@@ -90,6 +90,9 @@ def prepare_image_processing(globe_shape_data,
     else:
         im = Image.open(input_image_path).convert('RGB')
     xsize, ysize = im.size
+    # グリッド描画前の元画像から北極・南極の代表色を取得しておく
+    north_pole_color = tuple(int(c) for c in im.getpixel((0, 0))[:3])
+    south_pole_color = tuple(int(c) for c in im.getpixel((xsize - 1, ysize - 1))[:3])
 
     if add_grid:
         draw = ImageDraw.Draw(im)
@@ -193,5 +196,7 @@ def prepare_image_processing(globe_shape_data,
             'dymax_xsize': dymax_xsize,
             'dymax_ysize': dymax_ysize,
             'add_grid': add_grid,
-            'projection': projection
+            'projection': projection,
+            'north_pole_color': north_pole_color,
+            'south_pole_color': south_pole_color,
             }

@@ -81,6 +81,11 @@ class DymaxionProjector:
                            Image.LANCZOS)
             xsize, ysize = im.size
         input_array = np.array(im.convert('RGB'))
+        # 極域補填用の代表色（北極: (0, 0), 南極: (width-1, height-1)）
+        north_pole_rgb = np.array(
+            options.get('north_pole_color', input_array[0, 0]), dtype=np.uint8)[:3]
+        south_pole_rgb = np.array(
+            options.get('south_pole_color', input_array[-1, -1]), dtype=np.uint8)[:3]
 
         # ミップマップ（面積平均ピラミッド）。出力ピクセル1個が入力画像の
         # 何ピクセル分を代表するか（フットプリント）に応じて参照レベルを
@@ -232,7 +237,9 @@ class DymaxionProjector:
                 continue
 
             face_info = development_data[face_id]
-            if face_info.get('type') == 'gore-segment':
+            is_gore = face_info.get('type') == 'gore-segment'
+            gore_max_lat = float(options.get('gore_max_lat', 85.0))
+            if is_gore:
                 # 舟型の輪郭は正弦曲線（x ∝ Δlon·cos(lat), y ∝ lat）で
                 # 定義されているため、その逆変換で緯度経度を求める。
                 # 回転行列による近似投影だと輪郭と食い違い、高緯度や
@@ -240,10 +247,23 @@ class DymaxionProjector:
                 scale_fact = float(face_info.get('scale_fact', 2.0 / 180.0))
                 center_lon = float(face_info.get(
                     'layout_center_lon', face_info.get('gore_center_lon', 0.0)))
+                half_gore_lon = face_info.get('half_lon_span')
+                if half_gore_lon is None:
+                    # 分割シート等で len(self.transformations) が部分集合になっても
+                    # 狂わないよう、ポリゴン頂点幅から半経度幅を推定する
+                    poly_width = float(poly_verts[:, 0].max() - poly_verts[:, 0].min())
+                    half_gore_lon = (
+                        poly_width / (2.0 * scale_fact)
+                        if poly_width > 0 and scale_fact > 0 else 15.0)
+                else:
+                    half_gore_lon = float(half_gore_lon)
+
                 lat = np.clip(sub_y / scale_fact, -90.0, 90.0)
-                cos_lat = np.maximum(np.cos(np.radians(lat)), 0.017)
+                cos_lat = np.maximum(np.cos(np.radians(lat)), 1e-6)
+                # ゴア本来の経度幅（±15°等）を超えた隣接ゴア領域へのサンプリングを遮断
                 d_lon = np.clip(
-                    (sub_x / scale_fact - center_lon) / cos_lat, -20.0, 20.0)
+                    (sub_x / scale_fact - center_lon) / cos_lat,
+                    -half_gore_lon, half_gore_lon)
                 lon = center_lon + d_lon
                 direct_rot_matrix = options.get('direct_rot_matrix')
                 if direct_rot_matrix is not None:
@@ -314,9 +334,29 @@ class DymaxionProjector:
                 np.round(np.log2(np.maximum(level_fp, 1.0))),
                 0, max_level).astype(int)
 
+            # 舟型（gore-segment）はゴア境界や高緯度で隣接領域と混色しやすいため、
+            # マルチタップ（最大8タップ）ではなくミップマップ＋バイリニアの1タップに固定する
+            if is_gore:
+                ntaps = np.ones_like(levels)
+                level_fp = minor_len
+                levels = np.clip(
+                    np.round(np.log2(np.maximum(level_fp, 1.0))),
+                    0, max_level).astype(int)
+
             sub_out = output_image[by0:by1, bx0:bx1]
-            for level in np.unique(levels[mask]):
-                sel = mask & (levels == level)
+            if is_gore:
+                # 南北緯 gore_max_lat（既定85°）を超える極域はデータ欠損域のため、
+                # 白抜きにせず入力画像の北極(0,0) / 南極(width-1,height-1)のピクセル色で補填する
+                north_pole_mask = mask & (lat > gore_max_lat)
+                south_pole_mask = mask & (lat < -gore_max_lat)
+                sample_mask = mask & ~(north_pole_mask | south_pole_mask)
+            else:
+                north_pole_mask = None
+                south_pole_mask = None
+                sample_mask = mask
+
+            for level in np.unique(levels[sample_mask]):
+                sel = sample_mask & (levels == level)
                 if not np.any(sel):
                     continue
                 mip = mip_pyramid[level]
@@ -349,6 +389,14 @@ class DymaxionProjector:
                 colors = acc / taps[:, None]
                 sub_out[sel, :3] = np.clip(colors + 0.5, 0, 255).astype(np.uint8)
                 sub_out[sel, 3] = 255
+
+            if is_gore:
+                if np.any(north_pole_mask):
+                    sub_out[north_pole_mask, :3] = north_pole_rgb
+                    sub_out[north_pole_mask, 3] = 255
+                if np.any(south_pole_mask):
+                    sub_out[south_pole_mask, :3] = south_pole_rgb
+                    sub_out[south_pole_mask, 3] = 255
 
         print("\n計算完了。境界線を描画しています...", flush=True)
         report(82, "境界線を描画中...")
