@@ -104,6 +104,10 @@ async def read_index():
         headers={"Cache-Control": "no-cache, no-store, must-revalidate"}
     )
 
+@app.get("/favicon.ico", include_in_schema=False)
+async def favicon():
+    return FileResponse("webapp/static/favicon.ico", media_type="image/x-icon")
+
 @app.get("/api/presets")
 async def get_star_presets():
     return list_presets_detailed()

@@ -1,0 +1,90 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <radialGradient id="bgGrad" cx="32%" cy="26%" r="82%">
+      <stop offset="0%" stop-color="#182038"/>
+      <stop offset="65%" stop-color="#0d101b"/>
+      <stop offset="100%" stop-color="#07080d"/>
+    </radialGradient>
+    <radialGradient id="cyanGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#00f2ff" stop-opacity="0.32"/>
+      <stop offset="100%" stop-color="#00f2ff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="ringGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffe680"/>
+      <stop offset="50%" stop-color="#ffcc33"/>
+      <stop offset="100%" stop-color="#e59a1a"/>
+    </linearGradient>
+    <linearGradient id="edgeGrad" x1="15%" y1="10%" x2="85%" y2="90%">
+      <stop offset="0%" stop-color="#80fbff"/>
+      <stop offset="50%" stop-color="#00f2ff"/>
+      <stop offset="100%" stop-color="#00a8cc"/>
+    </linearGradient>
+    <clipPath id="backRingClip">
+      <rect x="0" y="0" width="64" height="33"/>
+    </clipPath>
+    <clipPath id="frontRingClip">
+      <rect x="0" y="33" width="64" height="31"/>
+    </clipPath>
+  </defs>
+
+  <!-- Rounded dark cosmic badge -->
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#bgGrad)" stroke="#00f2ff" stroke-opacity="0.24" stroke-width="1.2"/>
+  <circle cx="32" cy="33" r="24" fill="url(#cyanGlow)"/>
+
+  <!-- Back half of golden celestial orbit ring -->
+  <g transform="rotate(-26 32 33)" clip-path="url(#backRingClip)">
+    <ellipse cx="32" cy="33" rx="26.5" ry="9.5" fill="none" stroke="url(#ringGrad)" stroke-width="2.4" stroke-opacity="0.72"/>
+  </g>
+
+  <!-- Geodesic polyhedron globe facets -->
+  <g>
+    <polygon points="32.00,22.80 40.83,38.10 23.17,38.10" fill="#0e4d6e" fill-opacity="0.96"/>
+    <polygon points="32.00,13.50 48.89,23.25 32.00,22.80" fill="#0d3d5c" fill-opacity="0.96"/>
+    <polygon points="32.00,13.50 32.00,22.80 15.11,23.25" fill="#135f82" fill-opacity="0.96"/>
+    <polygon points="48.89,23.25 48.89,42.75 40.83,38.10" fill="#092b45" fill-opacity="0.96"/>
+    <polygon points="48.89,23.25 40.83,38.10 32.00,22.80" fill="#0f4e70" fill-opacity="0.96"/>
+    <polygon points="48.89,42.75 32.00,52.50 40.83,38.10" fill="#072036" fill-opacity="0.96"/>
+    <polygon points="32.00,52.50 23.17,38.10 40.83,38.10" fill="#0a304d" fill-opacity="0.96"/>
+    <polygon points="32.00,52.50 15.11,42.75 23.17,38.10" fill="#092c46" fill-opacity="0.96"/>
+    <polygon points="15.11,42.75 15.11,23.25 23.17,38.10" fill="#0d4463" fill-opacity="0.96"/>
+    <polygon points="15.11,23.25 32.00,22.80 23.17,38.10" fill="#146b8f" fill-opacity="0.96"/>
+  </g>
+
+  <!-- Crisp cyan geodesic wireframe edges -->
+  <g stroke="url(#edgeGrad)" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" fill="none">
+    <line x1="32.00" y1="13.50" x2="48.89" y2="23.25"/>
+    <line x1="48.89" y1="23.25" x2="48.89" y2="42.75"/>
+    <line x1="48.89" y1="42.75" x2="32.00" y2="52.50"/>
+    <line x1="32.00" y1="52.50" x2="15.11" y2="42.75"/>
+    <line x1="15.11" y1="42.75" x2="15.11" y2="23.25"/>
+    <line x1="15.11" y1="23.25" x2="32.00" y2="13.50"/>
+    <line x1="32.00" y1="22.80" x2="40.83" y2="38.10"/>
+    <line x1="40.83" y1="38.10" x2="23.17" y2="38.10"/>
+    <line x1="23.17" y1="38.10" x2="32.00" y2="22.80"/>
+    <line x1="32.00" y1="13.50" x2="32.00" y2="22.80"/>
+    <line x1="48.89" y1="23.25" x2="32.00" y2="22.80"/>
+    <line x1="48.89" y1="23.25" x2="40.83" y2="38.10"/>
+    <line x1="48.89" y1="42.75" x2="40.83" y2="38.10"/>
+    <line x1="32.00" y1="52.50" x2="40.83" y2="38.10"/>
+    <line x1="32.00" y1="52.50" x2="23.17" y2="38.10"/>
+    <line x1="15.11" y1="42.75" x2="23.17" y2="38.10"/>
+    <line x1="15.11" y1="23.25" x2="23.17" y2="38.10"/>
+    <line x1="15.11" y1="23.25" x2="32.00" y2="22.80"/>
+  </g>
+
+  <!-- Subtle outer contour highlight -->
+  <polygon points="32.00,13.50 48.89,23.25 48.89,42.75 32.00,52.50 15.11,42.75 15.11,23.25" fill="none" stroke="#80fbff" stroke-width="1.9" stroke-linejoin="round"/>
+
+  <!-- Front half of golden celestial orbit ring -->
+  <g transform="rotate(-26 32 33)" clip-path="url(#frontRingClip)">
+    <ellipse cx="32" cy="33" rx="26.5" ry="9.5" fill="none" stroke="url(#ringGrad)" stroke-width="2.8" stroke-linecap="round"/>
+  </g>
+
+  <!-- Primary golden 4-point star (planetarium / star chart motif) -->
+  <polygon points="49.50,7.70 50.91,13.09 56.30,14.50 50.91,15.91 49.50,21.30 48.09,15.91 42.70,14.50 48.09,13.09" fill="#ffdf66"/>
+  <circle cx="49.5" cy="14.5" r="1.5" fill="#ffffff"/>
+
+  <!-- Secondary tiny star sparkle -->
+  <circle cx="13.5" cy="15.0" r="1.4" fill="#e0e6ed" fill-opacity="0.75"/>
+  <circle cx="51.5" cy="49.5" r="1.3" fill="#00f2ff" fill-opacity="0.85"/>
+</svg>
