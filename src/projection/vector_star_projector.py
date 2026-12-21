@@ -96,6 +96,8 @@ class VectorStarProjector:
 
         # 多面体モード用：各面の外向き法線・距離・変換行列・2Dパスを事前構築
         self.mirror_x = False
+        self.last_px_scale = None
+        self.last_res_factor = None
         self.faces_info = {}
         if not self.is_gores:
             self._prepare_polyhedron_faces()
@@ -331,7 +333,18 @@ class VectorStarProjector:
         tab_color = (210, 210, 210)
         bg_color = options.get("bg_color", (255, 255, 255))[:3]
 
-        # 出力解像度の計算（quality と scale に基づいて決定）
+        subset_face_ids = options.get("subset_face_ids")
+        if subset_face_ids is not None:
+            render_dev = {
+                fid: self.development_data[fid]
+                for fid in subset_face_ids
+                if fid in self.development_data
+            }
+        else:
+            render_dev = self.development_data
+        render_face_set = set(render_dev.keys())
+
+        # 出力解像度の計算（quality と scale に基づいて決定。分割シート時は全体と統一）
         quality = options.get("quality", "medium")
         scale_param = float(options.get("scale", 300) or 300)
         base_width_map = {
@@ -341,17 +354,44 @@ class VectorStarProjector:
             "high": 4000,
         }
         base_w = base_width_map.get(quality, 2600)
-        dymax_xsize = int(np.clip(base_w * (300.0 / max(scale_param, 100.0)), 800, 6000))
 
-        zoom = 1.12
-        plot_size_x = max((self.x_max - self.x_min) * zoom, 1e-6)
-        plot_size_y = max((self.y_max - self.y_min) * zoom, 1e-6)
-        plot_cx = (self.x_min + self.x_max) / 2.0
-        plot_cy = (self.y_min + self.y_max) / 2.0
-        aspect = plot_size_x / plot_size_y
-        dymax_ysize = max(400, int(dymax_xsize / aspect))
+        canvas_bbox = options.get("canvas_bbox")
+        px_scale_override = options.get("px_scale_override")
+        if canvas_bbox is not None:
+            bx_min, bx_max, by_min, by_max = canvas_bbox
+            plot_size_x = max(float(bx_max) - float(bx_min), 1e-6)
+            plot_size_y = max(float(by_max) - float(by_min), 1e-6)
+            plot_cx = (float(bx_min) + float(bx_max)) / 2.0
+            plot_cy = (float(by_min) + float(by_max)) / 2.0
+        else:
+            zoom = 1.12
+            plot_size_x = max((self.x_max - self.x_min) * zoom, 1e-6)
+            plot_size_y = max((self.y_max - self.y_min) * zoom, 1e-6)
+            plot_cx = (self.x_min + self.x_max) / 2.0
+            plot_cy = (self.y_min + self.y_max) / 2.0
 
-        px_scale = dymax_xsize / plot_size_x
+        if px_scale_override is not None and float(px_scale_override) > 0:
+            px_scale = float(px_scale_override)
+            dymax_xsize = max(50, int(round(plot_size_x * px_scale)))
+            dymax_ysize = max(50, int(round(plot_size_y * px_scale)))
+            # ピクセル丸め後に実測 px_scale を揃える
+            px_scale = dymax_xsize / plot_size_x
+        else:
+            dymax_xsize = int(np.clip(base_w * (300.0 / max(scale_param, 100.0)), 800, 6000))
+            aspect = plot_size_x / plot_size_y
+            dymax_ysize = max(400, int(dymax_xsize / aspect))
+            px_scale = dymax_xsize / plot_size_x
+
+        # 解像度に応じた線幅・サイズスケール（分割シート時は全体と揃える）
+        res_factor_override = options.get("res_factor_override")
+        res_factor = (
+            float(res_factor_override)
+            if res_factor_override is not None and float(res_factor_override) > 0
+            else (dymax_xsize / 2000.0)
+        )
+        if subset_face_ids is None:
+            self.last_px_scale = px_scale
+            self.last_res_factor = res_factor
 
         def world2d_to_pixel(x2d: float, y2d: float) -> tuple[float, float]:
             cx2d, cy2d = self._to_canvas_2d(x2d, y2d)
@@ -367,9 +407,6 @@ class VectorStarProjector:
 
         im = Image.new("RGB", (dymax_xsize, dymax_ysize), bg_color)
         draw = ImageDraw.Draw(im)
-
-        # 解像度に応じた線幅・サイズスケール
-        res_factor = dymax_xsize / 2000.0
 
         print(
             f"[VectorStarProjector] shape={self.shape}, size=({dymax_xsize}x{dymax_ysize}), "
@@ -388,13 +425,13 @@ class VectorStarProjector:
         # ── 0. 辺の集計と、のりしろ（背面レイヤー）＋投影面マスクの描画 ──
         edge_counts_2d = {}
         edge_groups_3d = {}
-        if (draw_border or draw_tabs) and self.development_data:
+        if (draw_border or draw_tabs) and render_dev:
             def get_2d_key(v1, v2):
                 p1 = (round(v1[0], 6), round(v1[1], 6))
                 p2 = (round(v2[0], 6), round(v2[1], 6))
                 return tuple(sorted((p1, p2)))
 
-            for face_id, face_info in self.development_data.items():
+            for face_id, face_info in render_dev.items():
                 coords = face_info["coordinates"]
                 c_canvas = np.array(self._to_canvas_2d(face_info["center"][0], face_info["center"][1]))
                 n = len(coords)
@@ -415,7 +452,7 @@ class VectorStarProjector:
                         "key_2d": key_2d,
                     })
 
-        if draw_tabs and self.development_data:
+        if draw_tabs and render_dev:
             drawn_tabs_3d = set()
             for key_3d, occurrences in edge_groups_3d.items():
                 for occ in occurrences:
@@ -458,7 +495,7 @@ class VectorStarProjector:
                         draw.polygon([p1_pix, t1_pix, t2_pix, p2_pix], fill=tab_color, outline=border_color)
 
             # 投影面を背景色で塗りつぶし、他面に食い込んだのりしろを投影面の背面側へ隠す
-            for face_info in self.development_data.values():
+            for face_info in render_dev.values():
                 face_pix = [
                     canvas2d_to_pixel(self._to_canvas_2d(c[1], c[2]))
                     for c in face_info["coordinates"]
@@ -477,16 +514,20 @@ class VectorStarProjector:
                 if p1 is None or p2 is None:
                     continue
                 if p1[0] == p2[0]:
+                    if p1[0] not in render_face_set:
+                        continue
                     pt1 = world2d_to_pixel(p1[1], p1[2])
                     pt2 = world2d_to_pixel(p2[1], p2[2])
                     # 舟型等でラップアラウンドした極端な長線分を除外
                     if abs(pt1[0] - pt2[0]) < dymax_xsize * 0.4 and abs(pt1[1] - pt2[1]) < dymax_ysize * 0.4:
                         draw.line([pt1, pt2], fill=color, width=width)
                 else:
+                    f1, f2 = p1[0], p2[0]
+                    if f1 not in render_face_set and f2 not in render_face_set:
+                        continue
                     # 面の境界をまたぐ箇所：二分探索でそれぞれの面のギリギリ境界点まで伸ばす
                     va = M_align @ vecs_3d[k]
                     vb = M_align @ vecs_3d[k + 1]
-                    f1, f2 = p1[0], p2[0]
                     lo_v, hi_v = va, vb
                     last_f1 = (p1[1], p1[2])
                     last_f2 = (p2[1], p2[2])
@@ -501,14 +542,16 @@ class VectorStarProjector:
                             last_f2 = (pm[1], pm[2])
                         else:
                             break
-                    pt1a = world2d_to_pixel(p1[1], p1[2])
-                    pt1b = world2d_to_pixel(last_f1[0], last_f1[1])
-                    if abs(pt1a[0] - pt1b[0]) < dymax_xsize * 0.2:
-                        draw.line([pt1a, pt1b], fill=color, width=width)
-                    pt2a = world2d_to_pixel(last_f2[0], last_f2[1])
-                    pt2b = world2d_to_pixel(p2[1], p2[2])
-                    if abs(pt2a[0] - pt2b[0]) < dymax_xsize * 0.2:
-                        draw.line([pt2a, pt2b], fill=color, width=width)
+                    if f1 in render_face_set:
+                        pt1a = world2d_to_pixel(p1[1], p1[2])
+                        pt1b = world2d_to_pixel(last_f1[0], last_f1[1])
+                        if abs(pt1a[0] - pt1b[0]) < dymax_xsize * 0.2:
+                            draw.line([pt1a, pt1b], fill=color, width=width)
+                    if f2 in render_face_set:
+                        pt2a = world2d_to_pixel(last_f2[0], last_f2[1])
+                        pt2b = world2d_to_pixel(p2[1], p2[2])
+                        if abs(pt2a[0] - pt2b[0]) < dymax_xsize * 0.2:
+                            draw.line([pt2a, pt2b], fill=color, width=width)
 
         # ── 2. 天球グリッド（緯経線）の直接ベクタ描画 ──
         if add_grid:
@@ -552,7 +595,7 @@ class VectorStarProjector:
                 draw_3d_polyline(vecs, const_color, line_w)
 
         # ── 4. 折り目 ＆ 外周の切り取り線描画（前面レイヤー） ──
-        if draw_border and self.development_data:
+        if draw_border and render_dev:
             scaled_border_w = max(1, int(round(border_width * res_factor * 0.7)))
             fold_color = (180, 180, 180)
             drawn_fold_edges = set()
@@ -592,7 +635,7 @@ class VectorStarProjector:
             v_sky = _ra_dec_to_unit_vec(star["ra"], star["dec"])
             v_rot = M_align @ v_sky
             proj = self._project_unit_vec(v_rot)
-            if proj is None:
+            if proj is None or proj[0] not in render_face_set:
                 continue
 
             _, x2d, y2d = proj
@@ -692,7 +735,7 @@ class VectorStarProjector:
             for cinfo in const_centers:
                 v_rot = M_align @ cinfo["vec"]
                 proj = self._project_unit_vec(v_rot)
-                if proj is None:
+                if proj is None or proj[0] not in render_face_set:
                     continue
                 _, x2d, y2d = proj
                 px, py = world2d_to_pixel(x2d, y2d)

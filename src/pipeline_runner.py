@@ -13,7 +13,7 @@ from src.utils.star_presets import get_preset
 from src.projection.connection_graph_service import ConnectionGraphService
 from src.projection.transformation_service import TransformationService
 from src.projection.face_arrangement import arrange_faces_generalized, calculate_y_limits_generalized
-from src.projection.face_partition import partition_faces, group_bbox
+from src.projection.face_partition import partition_faces, group_bbox, group_bbox_with_tabs
 
 # Global caches for star data
 _star_cache = None
@@ -180,7 +180,7 @@ class PipelineRunner:
             vec_projector = VectorStarProjector(transformations, development_data, shape=shape)
             vec_projector.project(cache_data['stars'], cache_data['const_lines'], vec_options)
             self._render_split_sheets_star(
-                params, vec_options, transformations, development_data, shape,
+                params, vec_options, vec_projector, development_data,
                 cache_data, output_path, report_progress)
             report_progress(100, "生成完了")
             return output_path
@@ -286,7 +286,11 @@ class PipelineRunner:
         cols, rows = self._split_grid(params)
         if cols == 1 and rows == 1:
             return
-        groups = partition_faces(development_data, cols, rows)
+        draw_tabs = bool(image_processing_data.get('draw_tabs', True))
+        tab_width_ratio = float(image_processing_data.get('tab_width_ratio', 0.15))
+        groups = partition_faces(
+            development_data, cols, rows,
+            draw_tabs=draw_tabs, tab_width_ratio=tab_width_ratio)
         if len(groups) <= 1:
             return
         report_progress(97, "分割シートを生成中...")
@@ -299,18 +303,22 @@ class PipelineRunner:
             subset = {fid: development_data[fid] for fid in g['face_ids']}
             sub_trans = {fid: transformations[fid] for fid in g['face_ids']
                          if fid in transformations}
-            x_min, x_max, y_min, y_max = group_bbox(development_data, g['face_ids'])
-            zoom = 1.1
-            plot_size_x = max((x_max - x_min) * zoom, 1e-6)
-            plot_size_y = max((y_max - y_min) * zoom, 1e-6)
+            x_min, x_max, y_min, y_max = group_bbox_with_tabs(
+                development_data, g['face_ids'],
+                draw_tabs=draw_tabs, tab_width_ratio=tab_width_ratio,
+                suppress_tab_edges=suppress[gi])
+            span = max(x_max - x_min, y_max - y_min, 1e-6)
+            pad = max(span * 0.025, 10.0 / max(px_per_unit, 1.0))
+            plot_size_x = max((x_max - x_min) + 2.0 * pad, 1e-6)
+            plot_size_y = max((y_max - y_min) + 2.0 * pad, 1e-6)
             sheet_path = f"{stem}_sheet{g['col']}_{g['row']}.png"
             opts = dict(image_processing_data)
             opts.update({
                 'output_image_path': sheet_path,
                 'plot_size_x': plot_size_x,
                 'plot_size_y': plot_size_y,
-                'plot_area_center_x': (x_min + x_max) / 2,
-                'plot_area_center_y': (y_min + y_max) / 2,
+                'plot_area_center_x': (x_min + x_max) / 2.0,
+                'plot_area_center_y': (y_min + y_max) / 2.0,
                 'dymax_xsize': max(50, int(round(plot_size_x * px_per_unit))),
                 'dymax_ysize': max(50, int(round(plot_size_y * px_per_unit))),
                 'decorate_sheet': False,
@@ -322,50 +330,62 @@ class PipelineRunner:
             sheets.append({
                 'file': os.path.basename(sheet_path),
                 'col': g['col'], 'row': g['row'],
-                'px_per_unit': px_per_unit,
+                'px_per_unit': opts['dymax_xsize'] / plot_size_x,
             })
         params['_sheet_files'] = sheets
 
-    def _render_split_sheets_star(self, params, vec_options, transformations,
-                                  development_data, shape, cache_data,
+    def _render_split_sheets_star(self, params, vec_options, vec_projector,
+                                  development_data, cache_data,
                                   output_path, report_progress):
         """面グループごとに分割シートをレンダリングする（星図モード）。"""
         cols, rows = self._split_grid(params)
         if cols == 1 and rows == 1:
             return
-        if shape == 'gores':
-            # 舟型星図はセグメント数が前提のため分割レンダリング不可
-            # （PDF側のグリッド分割にフォールバックする）
-            return
-        groups = partition_faces(development_data, cols, rows)
+        draw_tabs = bool(vec_options.get('draw_tabs', True))
+        tab_width_ratio = float(vec_options.get('tab_width_ratio', 0.15))
+        groups = partition_faces(
+            development_data, cols, rows,
+            draw_tabs=draw_tabs, tab_width_ratio=tab_width_ratio)
         if len(groups) <= 1:
             return
         report_progress(97, "分割シートを生成中...")
         stem, _ = os.path.splitext(output_path)
         suppress = self._tab_suppression_by_group(
-            development_data, groups, mirror_x=True)
+            development_data, groups, mirror_x=vec_projector.mirror_x)
+        px_scale = float(vec_projector.last_px_scale or 500.0)
+        res_factor = float(vec_projector.last_res_factor or 1.0)
+        full_x_sum = vec_projector.x_min + vec_projector.x_max
         sheets = []
         for gi, g in enumerate(groups):
-            subset = {fid: development_data[fid] for fid in g['face_ids']}
             sheet_path = f"{stem}_sheet{g['col']}_{g['row']}.png"
+            x_min, x_max, y_min, y_max = group_bbox_with_tabs(
+                development_data, g['face_ids'],
+                draw_tabs=draw_tabs, tab_width_ratio=tab_width_ratio,
+                suppress_tab_edges=suppress[gi],
+                mirror_x=vec_projector.mirror_x,
+                full_x_sum=full_x_sum)
+            span = max(x_max - x_min, y_max - y_min, 1e-6)
+            pad = max(span * 0.025, 10.0 / max(px_scale, 1.0))
+            canvas_bbox = (x_min - pad, x_max + pad, y_min - pad, y_max + pad)
             opts = dict(vec_options)
             opts.update({
                 'output_image_path': sheet_path,
                 'decorate_sheet': False,
                 'progress_callback': None,
                 'suppress_tab_edges': suppress[gi],
+                'subset_face_ids': g['face_ids'],
+                'canvas_bbox': canvas_bbox,
+                'px_scale_override': px_scale,
+                'res_factor_override': res_factor,
             })
-            VectorStarProjector(transformations, subset, shape=shape).project(
-                cache_data['stars'], cache_data['const_lines'], opts)
+            vec_projector.project(cache_data['stars'], cache_data['const_lines'], opts)
             with Image.open(sheet_path) as im:
                 img_w = im.size[0]
-            x_min, x_max, _y_min, _y_max = group_bbox(development_data, g['face_ids'])
-            # 星図投影器のキャンバスは bbox×1.12（zoom）で決まる
-            px_per_unit = img_w / max((x_max - x_min) * 1.12, 1e-6)
+            actual_px_per_unit = img_w / max(canvas_bbox[1] - canvas_bbox[0], 1e-6)
             sheets.append({
                 'file': os.path.basename(sheet_path),
                 'col': g['col'], 'row': g['row'],
-                'px_per_unit': px_per_unit,
+                'px_per_unit': actual_px_per_unit,
             })
         params['_sheet_files'] = sheets
 

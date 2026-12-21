@@ -434,10 +434,7 @@ def build_sheet_pdf_bytes(
         x_mm = (page_w_mm - draw_w_mm) / 2.0
         y_mm = (page_h_mm - draw_h_mm) / 2.0
 
-        label = (
-            f"HISTORICA  col {s['col'] + 1}/{cols}  row {s['row'] + 1}/{rows}"
-            f"  page {page_no}/{total_pages}"
-        )
+        label = f"HISTORICA  sheet {page_no}/{total_pages}"
         content_stream = (
             "q\n"
             f"{draw_w_mm * MM_TO_PT:.4f} 0 0 {draw_h_mm * MM_TO_PT:.4f} "
