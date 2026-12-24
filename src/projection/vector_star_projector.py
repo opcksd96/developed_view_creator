@@ -332,6 +332,12 @@ class VectorStarProjector:
         suppress_tab_edges = options.get("suppress_tab_edges") or set()
         tab_color = (210, 210, 210)
         bg_color = options.get("bg_color", (255, 255, 255))[:3]
+        # 白黒反転: 面を黒、星・文字を白系にする（シート余白とのりしろは白/灰のまま）
+        invert_colors = bool(options.get("invert_colors", False))
+        face_color = (0, 0, 0) if invert_colors else bg_color
+        star_color = (255, 255, 255) if invert_colors else (0, 0, 0)
+        if invert_colors:
+            border_color = (150, 150, 150)
 
         subset_face_ids = options.get("subset_face_ids")
         if subset_face_ids is not None:
@@ -494,14 +500,23 @@ class VectorStarProjector:
                         t2_pix = canvas2d_to_pixel(t2)
                         draw.polygon([p1_pix, t1_pix, t2_pix, p2_pix], fill=tab_color, outline=border_color)
 
-            # 投影面を背景色で塗りつぶし、他面に食い込んだのりしろを投影面の背面側へ隠す
+            # 投影面を面色で塗りつぶし、他面に食い込んだのりしろを投影面の背面側へ隠す
             for face_info in render_dev.values():
                 face_pix = [
                     canvas2d_to_pixel(self._to_canvas_2d(c[1], c[2]))
                     for c in face_info["coordinates"]
                 ]
                 if len(face_pix) >= 3:
-                    draw.polygon(face_pix, fill=bg_color)
+                    draw.polygon(face_pix, fill=face_color)
+
+        if not draw_tabs and render_dev:
+            for face_info in render_dev.values():
+                face_pix = [
+                    canvas2d_to_pixel(self._to_canvas_2d(c[1], c[2]))
+                    for c in face_info["coordinates"]
+                ]
+                if len(face_pix) >= 3:
+                    draw.polygon(face_pix, fill=face_color)
 
         # ── 1. 大円／曲線描画ヘルパ（面の境界で自動クリップ＆二分探索補間） ──
         def draw_3d_polyline(vecs_3d: list[np.ndarray], color: tuple, width: int):
@@ -559,14 +574,14 @@ class VectorStarProjector:
             major_w = max(2, int(round(2.0 * res_factor)))
             # 赤緯線 (Dec)
             for dec_g in range(-90 + lat_interval, 90, lat_interval):
-                color = (220, 120, 120) if dec_g == 0 else (205, 205, 205)
+                color = ((220, 120, 120) if dec_g == 0 else (205, 205, 205)) if not invert_colors else ((170, 85, 85) if dec_g == 0 else (70, 70, 70))
                 lw = major_w if dec_g == 0 else grid_w
                 ras = np.linspace(0.0, 360.0, 181)
                 vecs = [_ra_dec_to_unit_vec(ra, dec_g) for ra in ras]
                 draw_3d_polyline(vecs, color, lw)
             # 赤経線 (RA)
             for ra_g in range(0, 360, lon_interval):
-                color = (120, 140, 220) if ra_g in (0, 180) else (205, 205, 205)
+                color = ((120, 140, 220) if ra_g in (0, 180) else (205, 205, 205)) if not invert_colors else ((120, 140, 220) if ra_g in (0, 180) else (70, 70, 70))
                 lw = major_w if ra_g in (0, 180) else grid_w
                 decs = np.linspace(-89.5, 89.5, 91)
                 vecs = [_ra_dec_to_unit_vec(ra_g, dec) for dec in decs]
@@ -597,7 +612,7 @@ class VectorStarProjector:
         # ── 4. 折り目 ＆ 外周の切り取り線描画（前面レイヤー） ──
         if draw_border and render_dev:
             scaled_border_w = max(1, int(round(border_width * res_factor * 0.7)))
-            fold_color = (180, 180, 180)
+            fold_color = (110, 110, 110) if invert_colors else (180, 180, 180)
             drawn_fold_edges = set()
 
             # 折り目（内部辺）を薄い線で描画しておくと組み立てやすい
@@ -646,7 +661,7 @@ class VectorStarProjector:
             radius = max(1.5 * res_factor, (6.5 - 1.15 * (mag - 0.5)) * res_factor)
             draw.ellipse(
                 [px - radius, py - radius, px + radius, py + radius],
-                fill=(0, 0, 0),
+                fill=star_color,
             )
 
             if is_highlight:
@@ -713,14 +728,14 @@ class VectorStarProjector:
 
                 tx, ty, box = chosen_pos
                 placed_boxes.append(box)
-                text_color = (180, 20, 20) if is_highlight else (15, 35, 110)
+                text_color = ((255, 130, 130) if is_highlight else (200, 220, 255)) if invert_colors else ((180, 20, 20) if is_highlight else (15, 35, 110))
                 draw.text(
                     (tx, ty),
                     name,
                     fill=text_color,
                     font=font,
                     stroke_width=stroke_w,
-                    stroke_fill=(255, 255, 255),
+                    stroke_fill=(0, 0, 0) if invert_colors else (255, 255, 255),
                 )
 
         # ── 7. 星座名テキストの直接描画 ──
@@ -782,10 +797,10 @@ class VectorStarProjector:
                 draw.text(
                     (tx, ty),
                     cname,
-                    fill=(35, 115, 145),
+                    fill=(140, 200, 235) if invert_colors else (35, 115, 145),
                     font=c_font,
                     stroke_width=c_stroke,
-                    stroke_fill=(255, 255, 255),
+                    stroke_fill=(0, 0, 0) if invert_colors else (255, 255, 255),
                 )
 
         # ── 8. シート装飾（タイトル・縮尺・凡例・枠線） ──

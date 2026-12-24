@@ -159,6 +159,7 @@ class PipelineRunner:
                 'show_constellation_names': params.get('show_constellation_names', False),
                 'name_limit': params.get('name_limit', 2.0),
                 'only_preset': params.get('only_preset', False),
+                'invert_colors': params.get('invert_star', False),
                 'highlight_stars': active_preset['stars'] if active_preset else [],
                 'filter_constellations': active_preset['constellations'] if active_preset and 'constellations' in active_preset else None,
                 'preset_label': active_preset['label'] if active_preset else '',
@@ -426,6 +427,9 @@ class PipelineRunner:
                 'star_chart': True
             }
             input_im = generate_vector_star_preview(cache_data['stars'], cache_data['const_lines'], vec_options, width=w, height=h)
+            if params.get('invert_star', False):
+                from PIL import ImageOps
+                input_im = ImageOps.invert(input_im.convert('RGB'))
             
         else:
             if input_im is None:

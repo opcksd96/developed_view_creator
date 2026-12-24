@@ -31,7 +31,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
     
     // Preview triggers
-    ['show-names', 'show-constellation-names', 'only-preset', 'offset-lon', 'offset-lat', 'lat-interval', 'lon-interval', 'shape-select', 'method-select'].forEach(id => {
+    ['show-names', 'show-constellation-names', 'only-preset', 'invert-star', 'offset-lon', 'offset-lat', 'lat-interval', 'lon-interval', 'shape-select', 'method-select'].forEach(id => {
         const el = document.getElementById(id);
         if (el) {
             el.addEventListener('change', updatePreview);
@@ -94,6 +94,7 @@ async function updatePreview() {
         formData.append('mag_limit', getVal('mag-limit'));
         formData.append('show_names', getCheck('show-names'));
         formData.append('show_constellation_names', getCheck('show-constellation-names'));
+        formData.append('invert_star', getCheck('invert-star'));
         formData.append('add_grid', getCheck('add-grid'));
         formData.append('lat_interval', getVal('lat-interval'));
         formData.append('lon_interval', getVal('lon-interval'));
@@ -348,6 +349,7 @@ async function runProjection() {
             formData.append('mag_limit', getVal('mag-limit'));
             formData.append('show_names', getCheck('show-names'));
             formData.append('show_constellation_names', getCheck('show-constellation-names'));
+            formData.append('invert_star', getCheck('invert-star'));
             formData.append('quality', getVal('quality-select'));
         }
         
