@@ -19,7 +19,7 @@ EARTH_RADIUS_KM = 6371.0
 
 SHAPE_LABELS = {
     "truncated_icosahedron": ("切頂二十面体", "Truncated Icosahedron", 32),
-    "gores": ("舟型円錐投影 (12葉)", "Globe Gores (12 segments)", 12),
+    "gores": ("舟型円錐投影", "Globe Gores", 12),
     "tetrahedron": ("正四面体", "Tetrahedron", 4),
     "cube": ("正六面体", "Cube", 6),
     "parallelepiped": ("直方体", "Parallelepiped", 6),
@@ -204,7 +204,10 @@ def decorate_unfolded_sheet(core_im: Image.Image, meta: dict) -> Image.Image:
     method = meta.get("method", "canonical")
     shape_ja, shape_en, default_faces = SHAPE_LABELS.get(shape, (shape, shape, 0))
     face_count = meta.get("face_count") or default_faces
-    method_ja = "舟型展開 (12葉)" if shape == "gores" else METHOD_LABELS.get(method, method)
+    if shape == "gores":
+        shape_ja = f"舟型円錐投影 ({face_count}葉)"
+        shape_en = f"Globe Gores ({face_count} segments)"
+    method_ja = f"舟型展開 ({face_count}葉)" if shape == "gores" else METHOD_LABELS.get(method, method)
     offset_lat = float(meta.get("offset_lat", 0.0))
     offset_lon = float(meta.get("offset_lon", 0.0))
     flip_v = bool(meta.get("flip_vertical", False))

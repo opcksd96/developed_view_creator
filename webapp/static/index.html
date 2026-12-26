@@ -138,6 +138,23 @@
                     <option value="icosahedron">正二十面体 (Dymaxion)</option>
                 </select>
 
+                <div id="gore-options" class="sub-options hidden">
+                    <label for="gore-segments">舟型の分割数</label>
+                    <select id="gore-segments">
+                        <option value="6">6分割</option>
+                        <option value="8">8分割</option>
+                        <option value="12" selected>12分割</option>
+                        <option value="18">18分割</option>
+                        <option value="24">24分割</option>
+                        <option value="36">36分割</option>
+                        <option value="custom">任意の分割数</option>
+                    </select>
+                    <div id="gore-custom-wrap" class="hidden">
+                        <label for="gore-segments-custom">分割数 (3〜72)</label>
+                        <input type="number" id="gore-segments-custom" value="12" min="3" max="72" step="1">
+                    </div>
+                </div>
+
                 <div id="method-options">
                     <label for="method-select">配置アルゴリズム</label>
                     <select id="method-select">

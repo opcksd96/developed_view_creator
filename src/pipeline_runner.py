@@ -73,11 +73,12 @@ class PipelineRunner:
         import pickle
         cache_dir = ".cache"
         os.makedirs(cache_dir, exist_ok=True)
-        gore_suffix = "_gores_12" if shape == 'gores' else ""
+        gore_segments = max(3, min(72, int(params.get('gore_segments', 12) or 12)))
+        gore_suffix = f"_gores_{gore_segments}" if shape == 'gores' else ""
         pc_suffix = "_pc" if papercraft else ""
         cache_file = os.path.join(cache_dir, f"cache_dev_{shape}_{method}{gore_suffix}{pc_suffix}.pkl")
-        
-        expected_faces = 12 if shape == 'gores' else len(graph.faces)
+
+        expected_faces = gore_segments if shape == 'gores' else len(graph.faces)
         cache_valid = False
         if os.path.exists(cache_file):
             try:
@@ -100,8 +101,8 @@ class PipelineRunner:
             report_progress(12, "展開レイアウトを計算中...")
             if shape == 'gores':
                 from src.shape_generator.gore_generator import GoreShapeData
-                globe_shape_data = GoreShapeData()
-                development_data = globe_shape_data.generate_gores(segments=12)
+                globe_shape_data = GoreShapeData(segments=gore_segments)
+                development_data = globe_shape_data.generate_gores(segments=gore_segments)
             else:
                 avg_r = np.mean([
                     np.linalg.norm(np.mean([graph.vertices[v] for v in face], axis=0))
@@ -126,7 +127,10 @@ class PipelineRunner:
                     inner_radii=inner_radii
                 )
                 
-            transformations = TransformationService.calculate_face_transformations(graph, development_data)
+            if shape == 'gores':
+                transformations = globe_shape_data.get_transformations()
+            else:
+                transformations = TransformationService.calculate_face_transformations(graph, development_data)
             
             with open(cache_file, 'wb') as f:
                 pickle.dump({'transformations': transformations, 'development_data': development_data}, f)

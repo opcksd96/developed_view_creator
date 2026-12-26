@@ -8,6 +8,8 @@ document.addEventListener('DOMContentLoaded', () => {
     
     document.getElementById('run-btn').addEventListener('click', runProjection);
     document.getElementById('target-diameter').addEventListener('input', updateTargetSize);
+    document.getElementById('gore-segments').addEventListener('change', onGoreSegmentsChange);
+    document.getElementById('gore-segments-custom').addEventListener('input', updateTargetSize);
     updateTargetSize();
     document.getElementById('mag-limit').addEventListener('input', (e) => {
         document.getElementById('mag-value').innerText = `${e.target.value}`;
@@ -194,15 +196,35 @@ function setInputType(type) {
     updatePreview();
 }
 
+function getGoreSegments() {
+    const sel = document.getElementById('gore-segments');
+    if (!sel) return 12;
+    if (sel.value === 'custom') {
+        const v = parseInt(document.getElementById('gore-segments-custom').value, 10);
+        return Math.max(3, Math.min(72, isNaN(v) ? 12 : v));
+    }
+    return parseInt(sel.value, 10) || 12;
+}
+
+function onGoreSegmentsChange() {
+    const sel = document.getElementById('gore-segments');
+    const wrap = document.getElementById('gore-custom-wrap');
+    if (wrap) wrap.classList.toggle('hidden', sel.value !== 'custom');
+    updateTargetSize();
+}
+
 function onShapeChange() {
     const shape = document.getElementById('shape-select').value;
     const methodSelect = document.getElementById('method-select');
+    const goreOptions = document.getElementById('gore-options');
 
     if (shape === 'gores') {
         methodSelect.value = 'bfs';
         methodSelect.disabled = true;
+        if (goreOptions) goreOptions.classList.remove('hidden');
     } else {
         methodSelect.disabled = false;
+        if (goreOptions) goreOptions.classList.add('hidden');
     }
     updateTargetSize();
 }
@@ -230,7 +252,8 @@ function updateTargetSize() {
         return;
     }
     const label = shape === 'gores' ? '舟型1枚の赤道幅' : '辺長';
-    const parts = coeffs.map(c => `約 ${(c * d).toFixed(2)} cm`);
+    const effCoeffs = shape === 'gores' ? [Math.PI / getGoreSegments()] : coeffs;
+    const parts = effCoeffs.map(c => `約 ${(c * d).toFixed(2)} cm`);
     readout.textContent = `${label}: ${parts.join(' / ')}`;
 }
 
@@ -326,6 +349,7 @@ async function runProjection() {
 
         console.log("Gathering basic parameters...");
         formData.append('shape', getVal('shape-select'));
+        formData.append('gore_segments', getGoreSegments());
         formData.append('method', getVal('method-select'));
         formData.append('scale', getVal('scale-input'));
         formData.append('speedup', getVal('speedup-input'));
