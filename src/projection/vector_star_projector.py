@@ -161,12 +161,16 @@ class VectorStarProjector:
             center_lon = float(info.get("gore_center_lon", -180.0 + (fid + 0.5) * gore_width))
             layout_center_x = float(info.get("layout_center_lon", center_lon))
             scale_fact = float(info.get("scale_fact", 2.0 / 180.0))
+            half_width = float(info.get("half_lon_span", gore_width / 2.0))
+            ys = [float(c[2]) for c in info["coordinates"]]
             self.gore_segments.append({
                 "face_id": fid,
                 "center_lon": center_lon,
-                "half_width": gore_width / 2.0,
+                "half_width": half_width,
                 "layout_center_x": layout_center_x,
                 "scale_fact": scale_fact,
+                "lat_min": min(ys) / scale_fact if ys else -90.0,
+                "lat_max": max(ys) / scale_fact if ys else 90.0,
             })
 
     def _compute_alignment_matrix(self, offset_lat: float, offset_lon: float) -> np.ndarray:
@@ -244,6 +248,9 @@ class VectorStarProjector:
             best_seg = None
             best_abs_d = float("inf")
             for seg in self.gore_segments:
+                # 緯度帯分割時は、緯度が帯の範囲内にある面だけを候補にする
+                if lat < seg["lat_min"] - 1e-6 or lat > seg["lat_max"] + 1e-6:
+                    continue
                 d_lon = lon - seg["center_lon"]
                 if d_lon > 180.0:
                     d_lon -= 360.0

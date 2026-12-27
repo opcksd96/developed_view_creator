@@ -238,6 +238,106 @@ class PipelineRunner:
         report_progress(100, "生成完了")
         return output_path
 
+
+    @staticmethod
+    def _gore_band_split(development_data, cols, rows):
+        """舟型を経度方向の列 × 緯度帯の行に割る。
+
+        舟型の面は極から極まで伸びるため、面の重心による行分割では
+        縦に割れない。そこで面そのものを緯度線で切り分ける
+        （2行なら赤道、3行なら ±30°、4行なら 0°/±45°）。
+        戻り値: (帯面の development_data, groups, 帯面id→元面id)
+        """
+        gore_ids = sorted(
+            development_data.keys(),
+            key=lambda fid: development_data[fid]['center'][0])
+        # 列: 舟を左から連続した塊に分ける（枚数をなるべく均等に）
+        col_of = {}
+        base, rem = divmod(len(gore_ids), cols)
+        idx = 0
+        for c in range(cols):
+            take = base + (1 if c < rem else 0)
+            for fid in gore_ids[idx:idx + take]:
+                col_of[fid] = c
+            idx += take
+
+        synth_ids = {}
+        next_synth = [-1]
+
+        def synth_id(edge_key, lat_b):
+            key = (edge_key, round(lat_b, 4))
+            if key not in synth_ids:
+                synth_ids[key] = next_synth[0]
+                next_synth[0] -= 1
+            return synth_ids[key]
+
+        def clip(poly, y_bound, lat_b, keep_below):
+            """Sutherland–Hodgman で y 境界にクリップする。"""
+            if not poly:
+                return poly
+            out = []
+            n = len(poly)
+            for i in range(n):
+                cur = poly[i]
+                prv = poly[i - 1]
+                cur_in = cur[2] <= y_bound + 1e-9 if keep_below else cur[2] >= y_bound - 1e-9
+                prv_in = prv[2] <= y_bound + 1e-9 if keep_below else prv[2] >= y_bound - 1e-9
+                if cur_in != prv_in:
+                    t = (y_bound - prv[2]) / (cur[2] - prv[2])
+                    if t <= 1e-9:
+                        # 境界上の既存頂点そのもの（頂点idを保ち、
+                        # 隣の帯と辺キーを一致させる）
+                        out.append([prv[0], prv[1], y_bound])
+                    elif t >= 1.0 - 1e-9:
+                        out.append([cur[0], cur[1], y_bound])
+                    else:
+                        ix = prv[1] + t * (cur[1] - prv[1])
+                        edge_key = tuple(sorted((int(prv[0]), int(cur[0]))))
+                        out.append([synth_id(edge_key, lat_b), ix, y_bound])
+                if cur_in:
+                    out.append(cur)
+            return out
+
+        band_dev = {}
+        orig_map = {}
+        groups_map = {}
+        for fid in gore_ids:
+            finfo = development_data[fid]
+            scale_fact = float(finfo.get('scale_fact', 2.0 / 180.0))
+            coords = [[c[0], float(c[1]), float(c[2])]
+                      for c in finfo['coordinates']]
+            for b in range(rows):
+                lat_hi = 90.0 - 180.0 * b / rows
+                lat_lo = 90.0 - 180.0 * (b + 1) / rows
+                poly = clip(coords, lat_hi * scale_fact, lat_hi, True)
+                poly = clip(poly, lat_lo * scale_fact, lat_lo, False)
+                # 連続する重複点を除去
+                dedup = []
+                for p in poly:
+                    if not dedup or abs(p[1] - dedup[-1][1]) > 1e-9 or abs(p[2] - dedup[-1][2]) > 1e-9:
+                        dedup.append(p)
+                if len(dedup) > 1 and abs(dedup[0][1] - dedup[-1][1]) <= 1e-9 and abs(dedup[0][2] - dedup[-1][2]) <= 1e-9:
+                    dedup.pop()
+                if len(dedup) < 3:
+                    continue
+                band_fid = int(fid) * 10 + b
+                new_info = dict(finfo)
+                new_info['coordinates'] = dedup
+                new_info['center'] = [
+                    sum(p[1] for p in dedup) / len(dedup),
+                    sum(p[2] for p in dedup) / len(dedup),
+                ]
+                band_dev[band_fid] = new_info
+                orig_map[band_fid] = fid
+                groups_map.setdefault((col_of[fid], b), []).append(band_fid)
+
+        groups = [
+            {'col': c, 'row': r, 'face_ids': sorted(members)}
+            for (c, r), members in sorted(groups_map.items(),
+                                          key=lambda kv: (kv[0][1], kv[0][0]))
+        ]
+        return band_dev, groups, orig_map
+
     @staticmethod
     def _tab_suppression_by_group(development_data, groups, mirror_x=False):
         """分割境界の辺について、のりしろを片側だけに寄せるための抑制集合。
@@ -263,6 +363,8 @@ class PipelineRunner:
                     (float(c1[1]) + float(c2[1])) / 2,
                     (float(c1[2]) + float(c2[2])) / 2,
                     finfo.get('type'),
+                    abs(float(c1[2]) - float(c2[2])),
+                    float(finfo['center'][1]),
                 ))
         sign = -1.0 if mirror_x else 1.0
         suppress = [set() for _ in groups]
@@ -271,8 +373,13 @@ class PipelineRunner:
             if len(gis) < 2:
                 continue
             if any(o[3] == 'gore-segment' for o in occs):
-                continue
-            keeper = max(occs, key=lambda o: (sign * o[1], -o[2]))
+                # 舟型の縦辺は右側ルールで既に片側化されている。
+                # 緯度帯の境界（水平辺）だけ、下側の帯にのりしろを残す
+                if not all(o[4] < 1e-9 for o in occs):
+                    continue
+                keeper = min(occs, key=lambda o: o[5])
+            else:
+                keeper = max(occs, key=lambda o: (sign * o[1], -o[2]))
             for o in occs:
                 if o[0] is not None and o[0] != keeper[0]:
                     suppress[o[0]].add(key_3d)
@@ -293,9 +400,14 @@ class PipelineRunner:
             return
         draw_tabs = bool(image_processing_data.get('draw_tabs', True))
         tab_width_ratio = float(image_processing_data.get('tab_width_ratio', 0.15))
-        groups = partition_faces(
-            development_data, cols, rows,
-            draw_tabs=draw_tabs, tab_width_ratio=tab_width_ratio)
+        orig_map = None
+        if image_processing_data.get('shape') == 'gores' and rows > 1:
+            development_data, groups, orig_map = self._gore_band_split(
+                development_data, cols, rows)
+        else:
+            groups = partition_faces(
+                development_data, cols, rows,
+                draw_tabs=draw_tabs, tab_width_ratio=tab_width_ratio)
         if len(groups) <= 1:
             return
         report_progress(97, "分割シートを生成中...")
@@ -306,8 +418,13 @@ class PipelineRunner:
         sheets = []
         for gi, g in enumerate(groups):
             subset = {fid: development_data[fid] for fid in g['face_ids']}
-            sub_trans = {fid: transformations[fid] for fid in g['face_ids']
-                         if fid in transformations}
+            if orig_map is not None:
+                sub_trans = {fid: transformations[orig_map[fid]]
+                             for fid in g['face_ids']
+                             if orig_map[fid] in transformations}
+            else:
+                sub_trans = {fid: transformations[fid] for fid in g['face_ids']
+                             if fid in transformations}
             x_min, x_max, y_min, y_max = group_bbox_with_tabs(
                 development_data, g['face_ids'],
                 draw_tabs=draw_tabs, tab_width_ratio=tab_width_ratio,
@@ -348,9 +465,24 @@ class PipelineRunner:
             return
         draw_tabs = bool(vec_options.get('draw_tabs', True))
         tab_width_ratio = float(vec_options.get('tab_width_ratio', 0.15))
-        groups = partition_faces(
-            development_data, cols, rows,
-            draw_tabs=draw_tabs, tab_width_ratio=tab_width_ratio)
+        if vec_projector.is_gores and rows > 1:
+            from src.projection.vector_star_projector import VectorStarProjector
+            band_dev, groups, orig_map = self._gore_band_split(
+                development_data, cols, rows)
+            band_trans = {fid: vec_projector.transformations[orig_map[fid]]
+                          for fid in band_dev
+                          if orig_map[fid] in vec_projector.transformations}
+            development_data = band_dev
+            band_projector = VectorStarProjector(
+                band_trans, band_dev, shape='gores')
+            band_projector.last_px_scale = vec_projector.last_px_scale
+            band_projector.last_res_factor = vec_projector.last_res_factor
+            band_projector.mirror_x = vec_projector.mirror_x
+            vec_projector = band_projector
+        else:
+            groups = partition_faces(
+                development_data, cols, rows,
+                draw_tabs=draw_tabs, tab_width_ratio=tab_width_ratio)
         if len(groups) <= 1:
             return
         report_progress(97, "分割シートを生成中...")
