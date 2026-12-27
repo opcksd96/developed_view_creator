@@ -296,6 +296,7 @@ def project(
     offset_lat: float = Form(0.0),
     flip_vertical: bool = Form(False),
     gore_segments: int = Form(12),
+    draw_tabs: bool = Form(True),
     file: Optional[UploadFile] = File(None)
 ):
     job_id = str(uuid.uuid4())
@@ -359,6 +360,7 @@ def project(
         'offset_lat': offset_lat,
         'flip_vertical': flip_vertical,
         'gore_segments': max(3, min(72, gore_segments)),
+        'no_tabs': not draw_tabs,
         'stars_path': './data/stars/hip_main.dat',
         'const_path': './data/stars/constellationship.fab'
     }
