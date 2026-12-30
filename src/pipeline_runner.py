@@ -529,10 +529,11 @@ class PipelineRunner:
         stem, _ = os.path.splitext(output_path)
         suppress = self._tab_suppression_by_group(
             development_data, groups, mirror_x=vec_projector.mirror_x)
+        from src.utils.pdf_exporter import A4_PRINTABLE_HEIGHT_MM, A4_PRINTABLE_WIDTH_MM
+
         px_scale = float(vec_projector.last_px_scale or 500.0)
-        res_factor = float(vec_projector.last_res_factor or 1.0)
         full_x_sum = vec_projector.x_min + vec_projector.x_max
-        sheet_specs = []
+        raw_bboxes = []
         for gi, g in enumerate(groups):
             x_min, x_max, y_min, y_max = group_bbox_with_tabs(
                 development_data, g['face_ids'],
@@ -543,13 +544,43 @@ class PipelineRunner:
             span = max(x_max - x_min, y_max - y_min, 1e-6)
             pad = max(span * 0.025, 10.0 / max(px_scale, 1.0))
             canvas_bbox = (x_min - pad, x_max + pad, y_min - pad, y_max + pad)
-            est_w = max(50, int(round((canvas_bbox[1] - canvas_bbox[0]) * px_scale)))
-            est_h = max(50, int(round((canvas_bbox[3] - canvas_bbox[2]) * px_scale)))
-            sheet_specs.append((gi, g, canvas_bbox, est_w, est_h))
+            raw_bboxes.append((gi, g, canvas_bbox))
 
-        border_ref_px = max(max(s[3], s[4]) for s in sheet_specs)
+        # build_sheet_pdf_bytes と同じ全シート共通 A4 印刷スケール (mm/unit) を求め、
+        # 分割しても印刷上の穿孔ドット径・線幅・文字サイズが肥大化しないようにする。
+        # また、分割によってシート解像度が下がりすぎないよう A4 長辺相当 >= 2000px を確保する。
+        mm_per_unit = None
+        for _gi, _g, bbox in raw_bboxes:
+            uw = max(bbox[1] - bbox[0], 1e-6)
+            uh = max(bbox[3] - bbox[2], 1e-6)
+            pw = A4_PRINTABLE_WIDTH_MM if uw >= uh else A4_PRINTABLE_HEIGHT_MM
+            ph = A4_PRINTABLE_HEIGHT_MM if uw >= uh else A4_PRINTABLE_WIDTH_MM
+            fit = min(pw / uw, ph / uh)
+            mm_per_unit = fit if mm_per_unit is None else min(mm_per_unit, fit)
+
+        quality_min_a4_px = {
+            "preview": 1000.0,
+            "low": 1600.0,
+            "medium": 2200.0,
+            "high": 3200.0,
+        }.get(vec_options.get("quality", "medium"), 2200.0)
+        cur_a4_long_px = px_scale * (A4_PRINTABLE_WIDTH_MM / max(mm_per_unit, 1e-6))
+        sheet_px_scale = px_scale
+        if cur_a4_long_px < quality_min_a4_px:
+            sheet_px_scale = px_scale * (quality_min_a4_px / max(cur_a4_long_px, 1e-6))
+        # 極端なメモリ消費を避けるためシート最大辺を 4500px 以下に抑える
+        max_unit_dim = max(
+            max(bbox[1] - bbox[0], bbox[3] - bbox[2]) for _gi, _g, bbox in raw_bboxes
+        )
+        if max_unit_dim * sheet_px_scale > 4500.0:
+            sheet_px_scale = 4500.0 / max(max_unit_dim, 1e-6)
+
+        sheet_a4_long_px = sheet_px_scale * (A4_PRINTABLE_WIDTH_MM / max(mm_per_unit, 1e-6))
+        sheet_res_factor = sheet_a4_long_px / 2000.0
+        border_ref_px = sheet_a4_long_px
+
         sheets = []
-        for gi, g, canvas_bbox, _ew, _eh in sheet_specs:
+        for gi, g, canvas_bbox in raw_bboxes:
             sheet_path = f"{stem}_sheet{g['col']}_{g['row']}.png"
             opts = dict(vec_options)
             opts.update({
@@ -559,8 +590,8 @@ class PipelineRunner:
                 'suppress_tab_edges': suppress[gi],
                 'subset_face_ids': g['face_ids'],
                 'canvas_bbox': canvas_bbox,
-                'px_scale_override': px_scale,
-                'res_factor_override': res_factor,
+                'px_scale_override': sheet_px_scale,
+                'res_factor_override': sheet_res_factor,
                 'border_ref_px': border_ref_px,
             })
             vec_projector.project(cache_data['stars'], cache_data['const_lines'], opts)

@@ -415,13 +415,15 @@ def decorate_unfolded_sheet(core_im: Image.Image, meta: dict) -> Image.Image:
         tb = draw.textbbox((0, 0), "等級:", font=f_small)
         cur_x += (tb[2] - tb[0]) + 14 * u
 
+        from src.projection.vector_star_projector import compute_star_radius_px
+
         res_factor = float(meta.get("star_res_factor") or (cw / 2000.0))
         mag_limit = float(meta.get("mag_limit", 2.5))
         sample_mags = [0, 1, 2, 3, 4]
         sample_mags = [m for m in sample_mags if m <= max(2, int(math.ceil(mag_limit)))]
         mid_y = row2_y + 11 * u
         for m in sample_mags:
-            rad = max(1.5 * res_factor, (6.5 - 1.15 * (m - 0.5)) * res_factor)
+            rad = compute_star_radius_px(m, res_factor)
             # 凡例内に綺麗に収まるよう上限をクリップ
             rad = min(rad, 11.0 * u)
             draw.ellipse([cur_x - rad, mid_y - rad, cur_x + rad, mid_y + rad], fill=(0, 0, 0))

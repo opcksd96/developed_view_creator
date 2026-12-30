@@ -16,7 +16,11 @@ import matplotlib.path as mpath
 from PIL import Image, ImageDraw, ImageFont
 
 from src.projection.sheet_decorator import decorate_unfolded_sheet
-from src.utils.pdf_exporter import save_image_high_quality
+from src.utils.pdf_exporter import (
+    A4_PRINTABLE_WIDTH_MM,
+    compute_a4_landscape_scale_mm_per_px,
+    save_image_high_quality,
+)
 from src.utils.constellation_names import (
     compute_constellation_centers,
     normalize_constellation_set,
@@ -56,6 +60,18 @@ def _build_orthonormal_basis(primary: np.ndarray, up_hint: np.ndarray) -> np.nda
     e2 = _normalize(proj, np.array([0.0, 0.0, 1.0]))
     e3 = np.cross(e1, e2)
     return np.column_stack([e1, e2, e3])
+
+
+def compute_star_radius_px(mag: float, res_factor: float) -> float:
+    """等級 mag と A4 印刷スケール係数 res_factor（A4長辺287mm ≒ 2000*res_factor px）から
+    ピンホール穿孔に適した星ドット半径 (px) を返す。
+
+    A4印刷時の穿孔直径目安:
+      -1.5等(シリウス): 約 1.9mm / 0等: 約 1.5mm / 1等: 約 1.3mm
+       2等: 約 1.0mm / 3等: 約 0.8mm / 4等: 約 0.5mm / 5等〜: 約 0.35mm
+    """
+    coeff = max(1.2, 4.9 - 0.86 * (float(mag) - 0.5))
+    return max(1.0, coeff * float(res_factor))
 
 
 def _load_japanese_font(size: int):
@@ -395,13 +411,14 @@ class VectorStarProjector:
             dymax_ysize = max(400, int(dymax_xsize / aspect))
             px_scale = dymax_xsize / plot_size_x
 
-        # 解像度に応じた線幅・サイズスケール（分割シート時は全体と揃える）
+        # 解像度に応じた線幅・サイズスケール（A4印刷上の物理サイズ基準。分割シート時は明示値を使用）
         res_factor_override = options.get("res_factor_override")
-        res_factor = (
-            float(res_factor_override)
-            if res_factor_override is not None and float(res_factor_override) > 0
-            else (dymax_xsize / 2000.0)
-        )
+        if res_factor_override is not None and float(res_factor_override) > 0:
+            res_factor = float(res_factor_override)
+        else:
+            mm_per_px = compute_a4_landscape_scale_mm_per_px(dymax_xsize, dymax_ysize)
+            a4_long_px = A4_PRINTABLE_WIDTH_MM / max(mm_per_px, 1e-6)
+            res_factor = a4_long_px / 2000.0
         if subset_face_ids is None:
             self.last_px_scale = px_scale
             self.last_res_factor = res_factor
@@ -673,19 +690,19 @@ class VectorStarProjector:
             px, py = world2d_to_pixel(x2d, y2d)
 
             mag = float(star["mag"])
-            # 等級に応じた見やすい正円半径（極付近でも一切歪まない）
-            radius = max(1.5 * res_factor, (6.5 - 1.15 * (mag - 0.5)) * res_factor)
+            # 等級に応じたピンホール穿孔向け正円半径（極付近でも一切歪まない）
+            radius = compute_star_radius_px(mag, res_factor)
             draw.ellipse(
                 [px - radius, py - radius, px + radius, py + radius],
                 fill=star_color,
             )
 
             if is_highlight:
-                r_hi = radius + max(3.0, 3.5 * res_factor)
+                r_hi = radius + max(2.2, 2.8 * res_factor)
                 draw.ellipse(
                     [px - r_hi, py - r_hi, px + r_hi, py + r_hi],
                     outline=(220, 30, 30),
-                    width=max(2, int(round(2.2 * res_factor))),
+                    width=max(1, int(round(1.8 * res_factor))),
                 )
 
             if is_highlight or (show_names and star["id"] in STAR_NAME_MAP):
