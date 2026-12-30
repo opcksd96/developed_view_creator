@@ -87,7 +87,31 @@ class PipelineRunner:
                     development_data = cache_data['development_data']
                     transformations = cache_data['transformations']
                 if len(development_data) == expected_faces and len(transformations) == expected_faces:
-                    cache_valid = True
+                    # 多面体キャッシュが外表面向き (dot(ex x ey, n_out) > 0) であることも検証し、
+                    # 旧バージョンの裏返し（左右反転）キャッシュが残っていれば自動再構築する
+                    orientation_ok = True
+                    if shape != 'gores':
+                        for fid, tr in transformations.items():
+                            if fid not in development_data:
+                                continue
+                            R = np.array(tr['rotation_matrix'], dtype=float)
+                            t = np.array(tr['translation_vector'], dtype=float)
+                            c2d = np.array([
+                                development_data[fid]['center'][0],
+                                development_data[fid]['center'][1],
+                                0.0,
+                            ])
+                            c3d = (c2d - t) @ R
+                            if float(np.dot(np.cross(R[0], R[1]), c3d)) < 0.0:
+                                orientation_ok = False
+                                break
+                    if orientation_ok:
+                        cache_valid = True
+                    else:
+                        print(
+                            f"[Cache] Inverted face orientation detected in {cache_file}. Rebuilding...",
+                            flush=True,
+                        )
                 else:
                     print(
                         f"[Cache] Invalid face count in {cache_file}: "

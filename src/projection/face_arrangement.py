@@ -43,6 +43,11 @@ def arrange_faces_generalized(graph, method='random_walk', max_iterations=2000, 
     v_3d_approx = center_3d - p0_3d
     v_3d = v_3d_approx - np.dot(v_3d_approx, u_3d) * u_3d
     v_3d = v_3d / (np.linalg.norm(v_3d) + 1e-10)
+    # 展開図の 2D 座標系 (+X, +Y) が必ず球体の外表面 (右手系: u x v が外向き法線と同方向)
+    # になるよう正規化する。頂点リストが時計回り (CW) の形状 (切頂二十面体・正十二面体等)
+    # で地図が左右反転（鏡像）になるのを防ぐ。
+    if np.dot(np.cross(u_3d, v_3d), center_3d) < 0:
+        u_3d = -u_3d
 
     initial_coords = []
     for v_idx, V in zip(v_indices, pts_3d):

@@ -33,6 +33,8 @@ def arrange_faces_generalized(graph, method='random_walk', max_iterations=2000, 
     v_3d_approx = center_3d - p0_3d
     v_3d = v_3d_approx - np.dot(v_3d_approx, u_3d) * u_3d
     v_3d = v_3d / (np.linalg.norm(v_3d) + 1e-10)
+    if np.dot(np.cross(u_3d, v_3d), center_3d) < 0:
+        u_3d = -u_3d
 
     initial_coords = []
     for v_idx, V in zip(v_indices, pts_3d):

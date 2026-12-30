@@ -17,6 +17,7 @@ import numpy as np
 
 from src.projection.connection_graph_service import ConnectionGraphService
 from src.projection.face_arrangement import arrange_faces_generalized, _check_overlap
+from src.projection.transformation_service import TransformationService
 
 SHAPES = [
     "tetrahedron",
@@ -62,6 +63,17 @@ def test_shape(shape):
         assert set(c1) == set(c2)
         for f in c1:
             assert np.allclose(c1[f], c2[f]), f"{shape}: not deterministic at face {f}"
+
+        # Every face must map to the outward-facing sphere surface (no left-right mirror flip)
+        trans = TransformationService.calculate_face_transformations(graph, dev1)
+        for fid, tr in trans.items():
+            R = np.array(tr["rotation_matrix"], dtype=float)
+            t = np.array(tr["translation_vector"], dtype=float)
+            c2d = np.array([dev1[fid]["center"][0], dev1[fid]["center"][1], 0.0])
+            c3d = (c2d - t) @ R
+            assert float(np.dot(np.cross(R[0], R[1]), c3d)) > 0.0, (
+                f"{shape} papercraft={papercraft} face {fid}: inverted (mirrored) orientation"
+            )
     print(f"OK canonical: {shape} ({graph.face_count} faces)")
 
 
