@@ -297,6 +297,7 @@ def project(
     flip_vertical: bool = Form(False),
     gore_segments: int = Form(12),
     draw_tabs: bool = Form(True),
+    draw_border: bool = Form(True),
     file: Optional[UploadFile] = File(None)
 ):
     job_id = str(uuid.uuid4())
@@ -361,6 +362,7 @@ def project(
         'flip_vertical': flip_vertical,
         'gore_segments': max(3, min(72, gore_segments)),
         'no_tabs': not draw_tabs,
+        'draw_border': draw_border,
         'stars_path': './data/stars/hip_main.dat',
         'const_path': './data/stars/constellationship.fab'
     }

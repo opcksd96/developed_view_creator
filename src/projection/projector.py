@@ -68,6 +68,8 @@ class DymaxionProjector:
 
         draw_border = options.get('draw_border', True)
         border_width = options.get('border_width', 2)
+        border_ref_px = float(options.get('border_ref_px') or max(dymax_xsize, dymax_ysize))
+        scaled_border_w = max(1, int(round(float(border_width) * (border_ref_px / 3000.0))))
         border_color = options.get('border_color', (0, 0, 0, 255))
         draw_tabs = options.get('draw_tabs', False)
         tab_width_ratio = options.get('tab_width_ratio', 0.15)
@@ -188,7 +190,14 @@ class DymaxionProjector:
                         p2_pix = plane_to_pixel(v2)
                         t1_pix = plane_to_pixel(t1)
                         t2_pix = plane_to_pixel(t2)
-                        tab_draw.polygon([p1_pix, t1_pix, t2_pix, p2_pix], fill=tab_color, outline=border_color)
+                        tab_outline = border_color if draw_border else None
+                        tab_outline_w = max(1, scaled_border_w // 2)
+                        tab_draw.polygon(
+                            [p1_pix, t1_pix, t2_pix, p2_pix],
+                            fill=tab_color,
+                            outline=tab_outline,
+                            width=tab_outline_w,
+                        )
 
         output_image = np.array(base_im)
 
@@ -410,7 +419,7 @@ class DymaxionProjector:
                     if edge_counts_2d[occ['key_2d']] == 1:
                         p1_pix = plane_to_pixel(occ['v1_2d'])
                         p2_pix = plane_to_pixel(occ['v2_2d'])
-                        draw.line([p1_pix, p2_pix], fill=border_color, width=border_width)
+                        draw.line([p1_pix, p2_pix], fill=border_color, width=scaled_border_w)
 
         # 天地（上下）反転オプションの適用
         if options.get('flip_vertical', False):

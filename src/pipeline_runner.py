@@ -172,6 +172,13 @@ class PipelineRunner:
         decorate_sheet = params.get('decorate_sheet', True)
         sheet_title = params.get('sheet_title', '')
 
+        border_width = params.get('border_width', 3)
+        draw_border = (
+            (border_width > 0)
+            if params.get('draw_border') is None
+            else bool(params.get('draw_border'))
+        )
+
         if is_star_chart:
             report_progress(20, "星表データを準備中...")
             cache_data = self._ensure_star_cache()
@@ -197,8 +204,8 @@ class PipelineRunner:
                 'quality': params.get('quality', 'medium'),
                 'scale': scale,
                 'method': method,
-                'draw_border': params.get('border_width', 3) > 0,
-                'border_width': params.get('border_width', 3),
+                'draw_border': draw_border,
+                'border_width': border_width,
                 'draw_tabs': not params.get('no_tabs', False),
                 'tab_width_ratio': params.get('tab_width', 0.15) if shape != 'gores' else 0.05,
                 'flip_vertical': flip_vertical,
@@ -234,8 +241,8 @@ class PipelineRunner:
         )
         
         image_processing_data.update({
-            'draw_border': params.get('border_width', 3) > 0,
-            'border_width': params.get('border_width', 3),
+            'draw_border': draw_border,
+            'border_width': border_width,
             'draw_tabs': not params.get('no_tabs', False),
             'tab_width_ratio': params.get('tab_width', 0.15) if shape != 'gores' else 0.05,
             'direct_rot_matrix': direct_rot_matrix,
@@ -439,16 +446,9 @@ class PipelineRunner:
                        / image_processing_data['plot_size_x'])
         stem, _ = os.path.splitext(output_path)
         suppress = self._tab_suppression_by_group(development_data, groups)
-        sheets = []
+        # 全シートのキャンバス寸法を先に算出し、全シート共通の参照長辺で縁取り線幅を統一する
+        sheet_specs = []
         for gi, g in enumerate(groups):
-            subset = {fid: development_data[fid] for fid in g['face_ids']}
-            if orig_map is not None:
-                sub_trans = {fid: transformations[orig_map[fid]]
-                             for fid in g['face_ids']
-                             if orig_map[fid] in transformations}
-            else:
-                sub_trans = {fid: transformations[fid] for fid in g['face_ids']
-                             if fid in transformations}
             x_min, x_max, y_min, y_max = group_bbox_with_tabs(
                 development_data, g['face_ids'],
                 draw_tabs=draw_tabs, tab_width_ratio=tab_width_ratio,
@@ -457,6 +457,21 @@ class PipelineRunner:
             pad = max(span * 0.025, 10.0 / max(px_per_unit, 1.0))
             plot_size_x = max((x_max - x_min) + 2.0 * pad, 1e-6)
             plot_size_y = max((y_max - y_min) + 2.0 * pad, 1e-6)
+            dymax_xsize = max(50, int(round(plot_size_x * px_per_unit)))
+            dymax_ysize = max(50, int(round(plot_size_y * px_per_unit)))
+            sheet_specs.append((gi, g, x_min, x_max, y_min, y_max, plot_size_x, plot_size_y, dymax_xsize, dymax_ysize))
+
+        border_ref_px = max(max(s[8], s[9]) for s in sheet_specs)
+        sheets = []
+        for gi, g, x_min, x_max, y_min, y_max, plot_size_x, plot_size_y, dymax_xsize, dymax_ysize in sheet_specs:
+            subset = {fid: development_data[fid] for fid in g['face_ids']}
+            if orig_map is not None:
+                sub_trans = {fid: transformations[orig_map[fid]]
+                             for fid in g['face_ids']
+                             if orig_map[fid] in transformations}
+            else:
+                sub_trans = {fid: transformations[fid] for fid in g['face_ids']
+                             if fid in transformations}
             sheet_path = f"{stem}_sheet{g['col']}_{g['row']}.png"
             opts = dict(image_processing_data)
             opts.update({
@@ -465,8 +480,9 @@ class PipelineRunner:
                 'plot_size_y': plot_size_y,
                 'plot_area_center_x': (x_min + x_max) / 2.0,
                 'plot_area_center_y': (y_min + y_max) / 2.0,
-                'dymax_xsize': max(50, int(round(plot_size_x * px_per_unit))),
-                'dymax_ysize': max(50, int(round(plot_size_y * px_per_unit))),
+                'dymax_xsize': dymax_xsize,
+                'dymax_ysize': dymax_ysize,
+                'border_ref_px': border_ref_px,
                 'decorate_sheet': False,
                 'progress_callback': None,
                 'suppress_tab_edges': suppress[gi],
@@ -516,9 +532,8 @@ class PipelineRunner:
         px_scale = float(vec_projector.last_px_scale or 500.0)
         res_factor = float(vec_projector.last_res_factor or 1.0)
         full_x_sum = vec_projector.x_min + vec_projector.x_max
-        sheets = []
+        sheet_specs = []
         for gi, g in enumerate(groups):
-            sheet_path = f"{stem}_sheet{g['col']}_{g['row']}.png"
             x_min, x_max, y_min, y_max = group_bbox_with_tabs(
                 development_data, g['face_ids'],
                 draw_tabs=draw_tabs, tab_width_ratio=tab_width_ratio,
@@ -528,6 +543,14 @@ class PipelineRunner:
             span = max(x_max - x_min, y_max - y_min, 1e-6)
             pad = max(span * 0.025, 10.0 / max(px_scale, 1.0))
             canvas_bbox = (x_min - pad, x_max + pad, y_min - pad, y_max + pad)
+            est_w = max(50, int(round((canvas_bbox[1] - canvas_bbox[0]) * px_scale)))
+            est_h = max(50, int(round((canvas_bbox[3] - canvas_bbox[2]) * px_scale)))
+            sheet_specs.append((gi, g, canvas_bbox, est_w, est_h))
+
+        border_ref_px = max(max(s[3], s[4]) for s in sheet_specs)
+        sheets = []
+        for gi, g, canvas_bbox, _ew, _eh in sheet_specs:
+            sheet_path = f"{stem}_sheet{g['col']}_{g['row']}.png"
             opts = dict(vec_options)
             opts.update({
                 'output_image_path': sheet_path,
@@ -538,6 +561,7 @@ class PipelineRunner:
                 'canvas_bbox': canvas_bbox,
                 'px_scale_override': px_scale,
                 'res_factor_override': res_factor,
+                'border_ref_px': border_ref_px,
             })
             vec_projector.project(cache_data['stars'], cache_data['const_lines'], opts)
             with Image.open(sheet_path) as im:

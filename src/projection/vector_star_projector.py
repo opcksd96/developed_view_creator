@@ -465,6 +465,9 @@ class VectorStarProjector:
                         "key_2d": key_2d,
                     })
 
+        border_ref_px = float(options.get("border_ref_px") or max(dymax_xsize, dymax_ysize))
+        scaled_border_w = max(1, int(round(float(border_width) * (border_ref_px / 3000.0))))
+
         if draw_tabs and render_dev:
             drawn_tabs_3d = set()
             for key_3d, occurrences in edge_groups_3d.items():
@@ -505,7 +508,14 @@ class VectorStarProjector:
                         p2_pix = canvas2d_to_pixel(v2)
                         t1_pix = canvas2d_to_pixel(t1)
                         t2_pix = canvas2d_to_pixel(t2)
-                        draw.polygon([p1_pix, t1_pix, t2_pix, p2_pix], fill=tab_color, outline=border_color)
+                        tab_outline = border_color if draw_border else None
+                        tab_outline_w = max(1, scaled_border_w // 2)
+                        draw.polygon(
+                            [p1_pix, t1_pix, t2_pix, p2_pix],
+                            fill=tab_color,
+                            outline=tab_outline,
+                            width=tab_outline_w,
+                        )
 
             # 投影面を面色で塗りつぶし、他面に食い込んだのりしろを投影面の背面側へ隠す
             for face_info in render_dev.values():
@@ -618,7 +628,6 @@ class VectorStarProjector:
 
         # ── 4. 折り目 ＆ 外周の切り取り線描画（前面レイヤー） ──
         if draw_border and render_dev:
-            scaled_border_w = max(1, int(round(border_width * res_factor * 0.7)))
             fold_color = (110, 110, 110) if invert_colors else (180, 180, 180)
             drawn_fold_edges = set()
 

@@ -382,6 +382,7 @@ async function runProjection() {
         formData.append('flip_vertical', getCheck('flip-vertical'));
         formData.append('decorate_sheet', getCheck('decorate-sheet'));
         formData.append('draw_tabs', getCheck('draw-tabs'));
+        formData.append('draw_border', getCheck('draw-border'));
         formData.append('sheet_title', getVal('sheet-title'));
         
         console.log("Gathering grid parameters...");
